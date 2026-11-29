@@ -307,3 +307,34 @@ func TestALoggedLineReachesTheHistoryFile(t *testing.T) {
 		t.Fatalf("the file has %+v, want the room from the invite line", got)
 	}
 }
+
+// Deleting a party moves the running one's index with it, or its lines would land in another
+// party's entry; deleting the running one's own entry stops its recording, as Clear does.
+func TestDeletingAPartyKeepsTheRunningOneRecordedInItsOwn(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "gui.json")
+	g := newGUI(t.Context(), openStore(path))
+	g.store.begin(form{Mode: "relay", File: "/m/old.mkv", Relay: "ws://r"})
+	g.session = g.store.begin(form{Mode: "relay", File: "/m/now.mkv", Relay: "ws://r"})
+	old, now := g.store.History[0].Started, g.store.History[1].Started
+	if old.Equal(now) {
+		t.Fatal("two parties started at the same instant")
+	}
+
+	if err := g.deleteParty(old); err != nil {
+		t.Fatal(err)
+	}
+	g.Write([]byte("2026/10/30 18:00:00 your address to share is -relay ws://r -room ROOM1 -secret SEC1\n"))
+	got := openStore(path).History
+	if len(got) != 1 || got[0].File != "/m/now.mkv" || got[0].Room != "ROOM1" {
+		t.Fatalf("the file has %+v, want only the running party, with its room", got)
+	}
+
+	if err := g.deleteParty(now); err != nil {
+		t.Fatal(err)
+	}
+	g.Write([]byte("2026/10/30 18:00:01 now playing: \"now.mkv\"\n"))
+	if got := openStore(path).History; len(got) != 0 {
+		t.Fatalf("the file has %+v, want nothing", got)
+	}
+}

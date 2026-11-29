@@ -337,6 +337,28 @@ func (g *gui) clearHistory() error {
 	return g.store.saveHistory()
 }
 
+// deleteParty removes the party that started then. The running party's index moves with
+// it, or its lines would land in another's entry; its own entry deleted, it is no longer
+// recorded, as after Clear history.
+func (g *gui) deleteParty(started time.Time) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.store.mu.Lock()
+	defer g.store.mu.Unlock()
+	i := slices.IndexFunc(g.store.History, func(s session) bool { return s.Started.Equal(started) })
+	if i < 0 {
+		return nil
+	}
+	g.store.History = slices.Delete(g.store.History, i, i+1)
+	switch {
+	case g.session == i:
+		g.session = -1
+	case g.session > i:
+		g.session--
+	}
+	return g.store.saveHistory()
+}
+
 func (g *gui) stop() {
 	g.mu.Lock()
 	defer g.mu.Unlock()

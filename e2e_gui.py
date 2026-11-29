@@ -646,8 +646,22 @@ def gui_suite():
         ok("the settings are kept", (s["mpvFlags"], s["relay"]) == (MPVFLAGS, RELAY_URL), str(s))
         ok("the history is kept", len(ui(G2)["history"]) == count, str(len(ui(G2)["history"])))
 
-        part("[G26] Clear history asks, then empties it")
+        part("[G26] a party's trash can asks, then deletes only that party")
         tab(G2, "history")
+        must("two parties or more to delete one of", count >= 2, str(count))
+        newest, rest = ui(G2)["history"][0], ui(G2)["history"][1:]
+        click(G2, "delete:0")
+        d = ui(G2)["dialog"]
+        ok("it asks first", d and d["title"] == "Delete this party from the history?", str(d))
+        click(G2, "dialog:cancel")
+        ok("Cancel keeps it", ui(G2)["dialog"] is None and ui(G2)["history"][0] == newest)
+        click(G2, "delete:0")
+        click(G2, "dialog:ok")
+        ok("Delete removes only it", ui(G2)["history"] == rest, str(ui(G2)["history"]))
+        ok("from the store too", len(state(G2)["history"]) == count - 1)
+        count -= 1
+
+        part("[G26b] Clear history asks, then empties it")
         click(G2, "clear-history")
         d = ui(G2)["dialog"]
         ok("it asks first", d and d["title"] == "Clear the whole party history?", str(d))
