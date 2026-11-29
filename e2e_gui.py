@@ -384,8 +384,13 @@ def gui_suite():
         ok("ending the party finishes it", videos()[-1].get("ended") == state(G)["history"][-1]["ended"], str(videos()))
         tab(G, "history")
         row = ui(G)["history"][0]
-        ok("the History page names the folder by its full path, counts files rather than plays, and shows each with its times",
-           row["title"] == f"{folder} (2 videos)" and any(v.startswith("e3.mkv, ") for v in row["videos"]) and any(" to " in v for v in row["videos"]), str(row))
+        ok("the History page names the folder by its full path, counts files rather than plays, and shows the last played with its times",
+           row["title"] == f"{folder} (2 videos)" and len(row["videos"]) == 1 and row["videos"][0].startswith("e2.mkv, ") and " to " in row["videos"][0] and row["more"] == "2 more", str(row))
+        click(G, "more:0")
+        row = ui(G)["history"][0]
+        ok("2 more unfolds every play, newest first", [v.split(",")[0] for v in row["videos"]] == ["e2.mkv", "e3.mkv", "e2.mkv"] and row["more"] == "Show less", str(row))
+        click(G, "more:0")
+        ok("Show less folds it again", len(ui(G)["history"][0]["videos"]) == 1, str(ui(G)["history"][0]))
 
     @case("[G18] a guest who comes first waits for the host, then gets in by itself")
     def _():

@@ -2,6 +2,8 @@ package main
 
 import (
 	"image"
+	"slices"
+	"strconv"
 	"time"
 
 	"gioui.org/io/key"
@@ -17,13 +19,37 @@ import (
 type historyTab struct {
 	again map[time.Time]*widget.Clickable
 	del   map[time.Time]*widget.Clickable
+	more  map[time.Time]*widget.Clickable
+	// open: the parties whose videos are all shown
+	open  map[time.Time]bool
 	clear widget.Clickable
 }
 
 func (t *historyTab) button(started time.Time) *widget.Clickable { return clickable(&t.again, started) }
 
 // delButton is a party's trash can.
-func (t *historyTab) delButton(started time.Time) *widget.Clickable { return clickable(&t.del, started) }
+func (t *historyTab) delButton(started time.Time) *widget.Clickable {
+	return clickable(&t.del, started)
+}
+
+// moreButton unfolds a party's videos, and folds them again.
+func (t *historyTab) moreButton(started time.Time) *widget.Clickable {
+	return clickable(&t.more, started)
+}
+
+// shownVideos is what a party's list shows: one video as it is; of several the last played,
+// and once unfolded the rest, newest first. more is the pill beside it, "" with one video.
+func (t *historyTab) shownVideos(p session) (shown []played, more string) {
+	if len(p.Videos) <= 1 {
+		return p.Videos, ""
+	}
+	newest := slices.Clone(p.Videos)
+	slices.Reverse(newest)
+	if t.open[p.Started] {
+		return newest, "Show less"
+	}
+	return newest[:1], strconv.Itoa(len(newest)-1) + " more"
+}
 
 func clickable(m *map[time.Time]*widget.Clickable, started time.Time) *widget.Clickable {
 	if *m == nil {
@@ -40,6 +66,8 @@ func clickable(m *map[time.Time]*widget.Clickable, started time.Time) *widget.Cl
 var (
 	bContinue = buttonStyle{box: boxStyle{bg: art.Moss, border: art.MossDeep, borderW: 2, radius: 10, inset: layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}}, text: textStyle{font: boldFont, size: 14, color: art.White}, hover: art.MossDeep}
 	tVideos   = textStyle{font: bodyFont, size: 14.4, color: art.Forest, lineHeight: 1.5}
+	// the pill that unfolds a party's videos: quiet, a rule-coloured border
+	bMore = buttonStyle{box: boxStyle{bg: art.White, border: art.Rule, borderW: 2, radius: 999, inset: layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}}, text: textStyle{font: boldFont, size: 13, color: art.Bark}, hover: hoverBg}
 	// the trash can: as tall as Continue, its border the rule's, so it stays quieter
 	bTrash = buttonStyle{box: boxStyle{bg: art.White, border: art.Rule, borderW: 2, radius: 10, inset: layout.UniformInset(5)}, hover: hoverBg}
 )
@@ -135,12 +163,42 @@ func (v *view) partyRow(gtx C, p session, c *widget.Clickable, running bool) D {
 						if len(p.Videos) == 0 {
 							return D{}
 						}
-						return layout.Inset{Top: 2 + 8, Left: 5}.Layout(gtx, func(gtx C) D { return v.videoList(gtx, p.Videos, hide) })
+						return layout.Inset{Top: 2 + 8, Left: 5}.Layout(gtx, func(gtx C) D { return v.partyVideos(gtx, p, hide) })
 					}),
 				)
 			})
 		}),
 		layout.Rigid(rule),
+	)
+}
+
+// partyVideos is a party's video list, the pill that unfolds it beside its first video.
+func (v *view) partyVideos(gtx C, p session, hide string) D {
+	t := &v.history
+	c := t.moreButton(p.Started)
+	if c.Clicked(gtx) {
+		if t.open == nil {
+			t.open = map[time.Time]bool{}
+		}
+		t.open[p.Started] = !t.open[p.Started]
+	}
+	shown, more := t.shownVideos(p)
+	if more == "" {
+		return v.videoList(gtx, shown, hide)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx C) D { return fill(gtx, v.videoList(gtx, shown[:1], hide)) }),
+				layout.Rigid(func(gtx C) D { return v.th.button(gtx, c, bMore, false, more) }),
+			)
+		}),
+		layout.Rigid(func(gtx C) D {
+			if len(shown) == 1 {
+				return D{}
+			}
+			return v.videoList(gtx, shown[1:], hide)
+		}),
 	)
 }
 
