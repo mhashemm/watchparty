@@ -622,3 +622,58 @@ func (l *logSpy) saw(text string) bool {
 	defer l.mu.Unlock()
 	return l.seen[text]
 }
+
+// A party is over only once the relay has read its goodbye, and so everything it sent before
+// it: Continue opens the same room again at once, and a last frame still on its way reached
+// the new session as the party's state, from a member the relay hadn't yet heard leave. This
+// relay is slow to read, as a congested link is, and answers the goodbye only once it reads
+// it, so the party can't be over before then. In the second case the room still talks and
+// nobody takes it any more, as once the party's mpv is gone: the read gives up first.
+func TestThePartyEndsOnlyOnceTheRelayHeardItsGoodbye(t *testing.T) {
+	t.Parallel()
+	for name, talking := range map[string]bool{"a quiet room": false, "a room still talking": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reads := make(chan time.Time, 1)
+			heard := make(chan websocket.StatusCode, 1)
+			addr := stub(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+				conn := accept(t, w, r)
+				if talking {
+					conn.Write(context.Background(), websocket.MessageText, []byte(`{"hostname":"them","from":"i2","event":{}}`))
+				}
+				reads <- time.Now().Add(50 * time.Millisecond)
+				time.Sleep(50 * time.Millisecond)
+				for {
+					if _, _, err := conn.Read(context.Background()); err != nil {
+						heard <- websocket.CloseStatus(err)
+						return
+					}
+				}
+			})
+			connected := "relay: connected to " + addr + " "
+			logged.watch(connected)
+			c, stop := context.WithCancelCause(context.Background())
+			cfg := Config{Relay: addr, Room: "room", Secret: "secret", Hostname: "me"}
+			gone := joinRelay(c, stop, &cfg, make(chan mpv.IncomingMessage), make(chan []byte), "file", "")
+			for end := time.Now().Add(5 * time.Second); !logged.saw(connected); time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("never connected")
+				}
+			}
+			stop(nil)
+			gone()
+			over := time.Now()
+			if at := <-reads; over.Before(at) {
+				t.Fatalf("the party was over %s before the relay read anything", at.Sub(over))
+			}
+			select {
+			case got := <-heard:
+				if got != websocket.StatusNormalClosure {
+					t.Fatalf("the relay heard %v, want a goodbye", got)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the relay never heard the connection end")
+			}
+		})
+	}
+}

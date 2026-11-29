@@ -178,6 +178,10 @@ SIGTERM. Nothing asserts a rejected node's exit code: check by hand that a wrong
 - **The party's end says goodbye** (`StatusNormalClosure`, from `Connect`), or the relay holds
   the member for its grace before telling the room. `read` reads with
   `context.WithoutCancel(c)`: on `c`, the library closes the conn before the goodbye goes out.
+- **`Run` returns only once the relay answered that goodbye** (`joinRelay`'s `gone`), so it has
+  read everything sent before it. A party started at once (Continue) otherwise met this one
+  still in the room and took its last frame, still on its way, as the party's state. Up to the
+  library's close timeouts (5s to write, 5s for the answer) on a stalled link.
 
 ## Goroutine lifetime
 
