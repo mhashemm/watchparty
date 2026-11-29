@@ -192,9 +192,20 @@ func (r *relayConn) Connect(c context.Context, stop context.CancelCauseFunc) {
 
 		// when the party ends, say goodbye, so the relay tells the room at once instead of
 		// waiting for this node to come back
-		bye := context.AfterFunc(c, func() { conn.Close(websocket.StatusNormalClosure, "bye") })
+		said := make(chan struct{})
+		bye := context.AfterFunc(c, func() {
+			defer close(said)
+			conn.Close(websocket.StatusNormalClosure, "bye")
+		})
 		err = r.read(c, conn)
-		bye()
+		// a goodbye under way finishes before CloseNow, which would cut it short. The read can
+		// see the end before the goodbye starts (c closes Done first), and stopping it then
+		// would leave without one
+		if !bye() {
+			<-said
+		} else if c.Err() != nil {
+			conn.Close(websocket.StatusNormalClosure, "bye")
+		}
 		r.set(nil)
 		conn.CloseNow()
 		if c.Err() != nil {
