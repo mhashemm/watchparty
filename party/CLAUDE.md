@@ -41,10 +41,10 @@ but mpv's own range requests**, so only the playing video buffers, what's alread
 stays on disk until the party ends, and a slow swarm reaches the party as
 `paused-for-cache`, like any stream.
 
-**What plays (`playable`):** its videos, without anything named `sample` or under a tenth of
-the largest, in natural order from the first, as a playlist if there's more than one. The
-size rule keeps a trailer from playing before the main video, and also drops a short special in a
-torrent of long videos. The check mark doesn't matter.
+**What plays (`playable`):** every video, in natural order from the first, as a playlist if
+there's more than one; the check mark doesn't matter. **Nothing is skipped**, not a sample, a
+trailer or a short one: a size or name rule dropped the short video people came for, and mpv's
+playlist moves past what they don't want.
 
 - **Identity is the infohash plus the paths it plays:** a stream's URL has a local port and
   a token. A magnet link and a `.torrent` for the same thing match; a plain copy of the
