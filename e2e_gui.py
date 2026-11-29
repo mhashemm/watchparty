@@ -529,8 +529,10 @@ def gui_suite():
         must(f"{H} is in", until(lambda: status(H).startswith("You're in"), 60) and joined(H), status(H))
         setp(H, "playlist-pos", 1)
         must("it moved to the second file", until(lambda: get(H, "filename") == "Part 2 #b.mkv"), get(H, "filename"))
+        # a seek before the file has loaded is refused, and one before the move has settled is dropped
+        must("the move is over", quiet((H,)))
         setp(H, "time-pos", 50)
-        until(lambda: near(get(H, "time-pos"), 50, 0.2))
+        must("it seeks there", until(lambda: near(get(H, "time-pos"), 50, 0.2)), get(H, "time-pos"))
         end(H)
         press_continue(H)
         must(f"{H} is back in", until(lambda: status(H).startswith("You're in"), 60) and joined(H), status(H))

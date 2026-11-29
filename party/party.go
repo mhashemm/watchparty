@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -138,7 +139,14 @@ func Run(parent context.Context, cfg Config) error {
 	}
 
 	if strings.TrimSpace(cfg.Relay) != "" {
-		joinRelay(c, stop, &cfg, incoming, outgoing, v.id, ours)
+		// the party is over only once the relay heard its goodbye, after everything it
+		// sent: a party started right after, like Continue, would otherwise meet this one
+		// in the room and take its last state
+		gone := joinRelay(c, stop, &cfg, incoming, outgoing, v.id, ours)
+		defer func() {
+			cancel()
+			gone()
+		}()
 	} else {
 		cleanup, err := runMesh(c, cancel, incoming, outgoing, cfg, v.id, ours)
 		if err != nil && parent.Err() != nil {
@@ -185,8 +193,9 @@ func openSwarm(c context.Context, target, cache string, playing *atomic.Pointer[
 	})
 }
 
-// joinRelay connects to the relay in the background, creating a room when cfg has none.
-func joinRelay(c context.Context, stop context.CancelCauseFunc, cfg *Config, incoming chan mpv.IncomingMessage, outgoing chan []byte, file, video string) {
+// joinRelay connects to the relay in the background, creating a room when cfg has none. gone
+// waits, once c is done, until the connection has said goodbye.
+func joinRelay(c context.Context, stop context.CancelCauseFunc, cfg *Config, incoming chan mpv.IncomingMessage, outgoing chan []byte, file, video string) (gone func()) {
 	creating := cfg.Room == ""
 	if creating {
 		cfg.Room = rand.Text()
@@ -207,9 +216,11 @@ func joinRelay(c context.Context, stop context.CancelCauseFunc, cfg *Config, inc
 		wait:      notOpenFor,
 		up:        make(chan struct{}, 1),
 	}
-	go conn.Connect(c, stop)
-	go conn.Broadcast(c, outgoing)
+	var wg sync.WaitGroup
+	wg.Go(func() { conn.Connect(c, stop) })
+	wg.Go(func() { conn.Broadcast(c, outgoing) })
 	log.Printf("your address to share is -relay %s -room %s -secret %s%s\n", conn.addr, cfg.Room, cfg.Secret, cfg.playlistFlag())
+	return wg.Wait
 }
 
 // runMpv starts mpv on the video with the sync script, joins it to the party and waits for
