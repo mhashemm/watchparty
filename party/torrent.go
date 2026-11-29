@@ -99,19 +99,15 @@ type torrentStream struct {
 	close    func()
 }
 
-// playable picks what a torrent plays: its videos in natural order, without samples or
-// anything under a tenth of the largest, which keeps a trailer from playing before the main
-// video. The size rule is a guess, so a short video among long ones is dropped too; letting
-// people choose files would fix it. A torrent with no videos plays its largest file, and
-// leaves failing to mpv.
+// playable picks what a torrent plays: every video in it, in natural order, however short
+// or named, since people skip what they don't want from mpv's playlist. A torrent with no
+// videos plays its largest file, and leaves failing to mpv.
 func playable(files []*torrent.File) []*torrent.File {
-	largest := slices.MaxFunc(files, func(a, b *torrent.File) int { return cmp.Compare(a.Length(), b.Length()) })
 	videos := slices.DeleteFunc(slices.Clone(files), func(f *torrent.File) bool {
-		name := strings.ToLower(f.DisplayPath())
-		return f.Length() < largest.Length()/10 || strings.Contains(name, "sample") || !slices.Contains(VideoExts, path.Ext(name))
+		return !slices.Contains(VideoExts, strings.ToLower(path.Ext(f.DisplayPath())))
 	})
 	if len(videos) == 0 {
-		return []*torrent.File{largest}
+		return []*torrent.File{slices.MaxFunc(files, func(a, b *torrent.File) int { return cmp.Compare(a.Length(), b.Length()) })}
 	}
 	slices.SortStableFunc(videos, func(a, b *torrent.File) int { return naturalCompare(a.DisplayPath(), b.DisplayPath()) })
 	return videos

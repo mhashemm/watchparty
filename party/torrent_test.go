@@ -87,11 +87,11 @@ func repeated(s string, size int) []byte {
 }
 
 func oneVideo() map[string][]byte {
-	return map[string][]byte{"a.trailer.mkv": []byte("short"), "video.mkv": repeated("the video ", 2_000_000), "video.nfo": []byte("notes"), "video.sample.mkv": repeated("x", 1_000_000)}
+	return map[string][]byte{"video.mkv": repeated("the video ", 2_000_000), "video.nfo": []byte("notes")}
 }
 
 func severalVideos() map[string][]byte {
-	return map[string][]byte{"e10.mkv": repeated("ten ", 2_000_000), "e2.mkv": repeated("two ", 2_000_000), "e1.mkv": repeated("one ", 2_000_000), "sample.mkv": repeated("x", 1000), "cover.jpg": repeated("c", 3_000_000)}
+	return map[string][]byte{"e10.mkv": repeated("ten ", 2_000_000), "e2.mkv": repeated("two ", 2_000_000), "e1.mkv": repeated("one ", 2_000_000), "sample.mkv": repeated("x", 2_000_000), "special.mkv": repeated("s", 1000), "cover.jpg": repeated("c", 3_000_000)}
 }
 
 func read(t *testing.T, url string, from, to int) []byte {
@@ -128,7 +128,7 @@ func openOrFail(t *testing.T, target string) *torrentStream {
 }
 
 // mpv reads a stream with range requests from wherever it needs: a seek, or the index
-// at the end of the file. A video's sample and notes aren't something to play.
+// at the end of the file. A video's notes aren't something to play.
 func TestOneVideoPlaysAloneWithRanges(t *testing.T) {
 	t.Parallel()
 	magnet, _ := seed(t, oneVideo())
@@ -142,16 +142,18 @@ func TestOneVideoPlaysAloneWithRanges(t *testing.T) {
 	}
 }
 
+// Every video plays, however short or named: a short one among long ones may be the one
+// people came for, and mpv's playlist moves past any they don't want.
 func TestSeveralVideosPlayInOrder(t *testing.T) {
 	t.Parallel()
 	magnet, _ := seed(t, severalVideos())
 	stream := openOrFail(t, magnet)
 
-	want := []string{"/e1.mkv", "/e2.mkv", "/e10.mkv"}
+	want := []string{"/e1.mkv", "/e2.mkv", "/e10.mkv", "/sample.mkv", "/special.mkv"}
 	if len(stream.urls) != len(want) {
 		t.Fatalf("plays %q", stream.urls)
 	}
-	if !slices.Equal(stream.names, []string{"e1.mkv", "e2.mkv", "e10.mkv"}) {
+	if !slices.Equal(stream.names, []string{"e1.mkv", "e2.mkv", "e10.mkv", "sample.mkv", "special.mkv"}) {
 		t.Fatalf("names = %q", stream.names)
 	}
 	for i, w := range want {
