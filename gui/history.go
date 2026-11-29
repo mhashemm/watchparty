@@ -16,17 +16,23 @@ import (
 // historyTab is the History tab's widgets: per party, by when it started, its buttons.
 type historyTab struct {
 	again map[time.Time]*widget.Clickable
+	del   map[time.Time]*widget.Clickable
 	clear widget.Clickable
 }
 
-func (t *historyTab) button(started time.Time) *widget.Clickable {
-	if t.again == nil {
-		t.again = map[time.Time]*widget.Clickable{}
+func (t *historyTab) button(started time.Time) *widget.Clickable { return clickable(&t.again, started) }
+
+// delButton is a party's trash can.
+func (t *historyTab) delButton(started time.Time) *widget.Clickable { return clickable(&t.del, started) }
+
+func clickable(m *map[time.Time]*widget.Clickable, started time.Time) *widget.Clickable {
+	if *m == nil {
+		*m = map[time.Time]*widget.Clickable{}
 	}
-	c := t.again[started]
+	c := (*m)[started]
 	if c == nil {
 		c = new(widget.Clickable)
-		t.again[started] = c
+		(*m)[started] = c
 	}
 	return c
 }
@@ -34,6 +40,8 @@ func (t *historyTab) button(started time.Time) *widget.Clickable {
 var (
 	bContinue = buttonStyle{box: boxStyle{bg: art.Moss, border: art.MossDeep, borderW: 2, radius: 10, inset: layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}}, text: textStyle{font: boldFont, size: 14, color: art.White}, hover: art.MossDeep}
 	tVideos   = textStyle{font: bodyFont, size: 14.4, color: art.Forest, lineHeight: 1.5}
+	// the trash can: as tall as Continue, its border the rule's, so it stays quieter
+	bTrash = buttonStyle{box: boxStyle{bg: art.White, border: art.Rule, borderW: 2, radius: 10, inset: layout.UniformInset(5)}, hover: hoverBg}
 )
 
 // historyTab lays out "Recent parties", newest first, each with its videos and a way back in.
@@ -66,6 +74,14 @@ func (v *view) historyTab(gtx C) D {
 		if c.Clicked(gtx) && !running {
 			v.resume(p)
 		}
+		if t.delButton(p.Started).Clicked(gtx) {
+			v.ask(confirm{title: "Delete this party from the history?", ok: "Delete", do: func() {
+				if v.app != nil {
+					v.app.deleteParty(p.Started)
+					v.reload()
+				}
+			}})
+		}
 		kids = append(kids, layout.Rigid(func(gtx C) D { return v.partyRow(gtx, p, c, running) }))
 	}
 	kids = append(kids, layout.Rigid(func(gtx C) D {
@@ -75,7 +91,8 @@ func (v *view) historyTab(gtx C) D {
 }
 
 // partyRow is one party: its file (or folder) in bold, when and with whom under it, Continue or
-// Watch again beside both, and the videos it played below, 12dp above and under, a rule last.
+// Watch again and the trash can beside both, and the videos it played below, 12dp above and
+// under, a rule last.
 func (v *view) partyRow(gtx C, p session, c *widget.Clickable, running bool) D {
 	label, style := historyButton(p, gtx.Now), bSmall
 	if label == "Continue" {
@@ -106,6 +123,11 @@ func (v *view) partyRow(gtx C, p session, c *widget.Clickable, running bool) D {
 									return D{}
 								}
 								return layout.Inset{Left: 12 + 6}.Layout(gtx, func(gtx C) D { return v.th.button(gtx, c, style, running, label) })
+							}),
+							layout.Rigid(func(gtx C) D {
+								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
+									return v.th.iconButton(gtx, v.history.delButton(p.Started), bTrash, false, art.Trash, art.StrokeStyle(art.Bark, 1.8, true), 18)
+								})
 							}),
 						)
 					}),

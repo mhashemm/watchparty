@@ -291,6 +291,7 @@ const (
 	Smiley  = `<svg viewBox="0 0 24 24"><path d="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2ZM12 4A8 8 0 1 0 12 20A8 8 0 1 0 12 4Z"/><circle cx="8.5" cy="9.5" r="1.5"/><circle cx="15.5" cy="9.5" r="1.5"/><path d="M7 13.5A5 5 0 0 0 17 13.5L15 13.5A3 3 0 0 1 9 13.5Z"/></svg>`
 	Back    = `<svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>`
 	Forward = `<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>`
+	Trash   = `<svg viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.5 11v5.5M13.5 11v5.5"/></svg>`
 	ECG     = `<svg viewBox="0 0 64 20"><path d="M0 11 H18 L22 4 L27 17 L31 2 L35 11 H64"/></svg>`
 	// Mushroom is the title's and the feed's; TrailMushroom's cap is currentColor
 	Mushroom      = `<svg viewBox="0 0 32 32"><path d="M12 18h8l1 11h-10z" fill="#f1ead6" stroke="#6e4b30" stroke-width="1.5"/><path d="M3 18C5 5 27 5 29 18z" fill="#a8642a" stroke="#4a3220" stroke-width="1.5"/><circle cx="11" cy="12" r="2" fill="#f6efdc"/><circle cx="19" cy="9.5" r="1.6" fill="#f6efdc"/></svg>`

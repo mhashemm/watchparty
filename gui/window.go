@@ -101,6 +101,7 @@ type backend interface {
 	saveSettings(s settings) error
 	saveTheme(theme string) error
 	clearHistory() error
+	deleteParty(started time.Time) error
 	install() (string, error)
 	restart() error
 	latest(ctx context.Context) (string, error)

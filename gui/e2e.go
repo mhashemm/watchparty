@@ -169,7 +169,7 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 			return &v.tabs[i], nil
 		}
 	}
-	if kind, i, ok := strings.Cut(name, ":"); ok && (kind == "history" || kind == "react") {
+	if kind, i, ok := strings.Cut(name, ":"); ok && (kind == "history" || kind == "delete" || kind == "react") {
 		n, err := strconv.Atoi(i)
 		if err != nil {
 			return nil, err
@@ -185,6 +185,9 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 			return nil, fmt.Errorf("no party %d in the history", n)
 		}
 		p := v.parties[len(v.parties)-1-n]
+		if kind == "delete" {
+			return on("history", v.history.delButton(p.Started), true)
+		}
 		c, err := on("history", v.history.button(p.Started), historyButton(p, time.Now()) != "")
 		if err != nil {
 			return nil, err
