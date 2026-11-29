@@ -259,7 +259,11 @@ func scenes() map[string]scene {
 		}},
 		"title-bar":     {settings: savedSettings, bar: true},
 		"history-empty": {at: 27 * time.Second, settings: savedSettings, js: `show("history")`, setup: func(v *view) { v.tab = "history" }},
-		"history":       {height: 1300, at: 27 * time.Second, settings: savedSettings, parties: parties, js: `show("history")`, setup: func(v *view) { v.tab = "history" }},
+		"history-unfolded": {height: 1300, at: 27 * time.Second, settings: savedSettings, parties: parties, setup: func(v *view) {
+			v.tab = "history"
+			v.history.open = map[time.Time]bool{parties[0].Started: true}
+		}},
+		"history": {height: 1300, at: 27 * time.Second, settings: savedSettings, parties: parties, js: `show("history")`, setup: func(v *view) { v.tab = "history" }},
 		"dialog-restart": {at: 27 * time.Second, settings: savedSettings,
 			js: `pendingRestart("v0.0.59"); $("restart-dialog").showModal()`,
 			setup: func(v *view) {

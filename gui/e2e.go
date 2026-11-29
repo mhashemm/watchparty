@@ -169,7 +169,7 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 			return &v.tabs[i], nil
 		}
 	}
-	if kind, i, ok := strings.Cut(name, ":"); ok && (kind == "history" || kind == "delete" || kind == "react") {
+	if kind, i, ok := strings.Cut(name, ":"); ok && (kind == "history" || kind == "delete" || kind == "more" || kind == "react") {
 		n, err := strconv.Atoi(i)
 		if err != nil {
 			return nil, err
@@ -187,6 +187,10 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 		p := v.parties[len(v.parties)-1-n]
 		if kind == "delete" {
 			return on("history", v.history.delButton(p.Started), true)
+		}
+		if kind == "more" {
+			_, more := v.history.shownVideos(p)
+			return on("history", v.history.moreButton(p.Started), more != "")
 		}
 		c, err := on("history", v.history.button(p.Started), historyButton(p, time.Now()) != "")
 		if err != nil {
@@ -309,6 +313,7 @@ type uiParty struct {
 	Line   string   `json:"line"`
 	Button string   `json:"button"`
 	Videos []string `json:"videos"`
+	More   string   `json:"more"`
 }
 
 // ui is what the window shows, by what a person reads in it.
@@ -355,8 +360,9 @@ func (v *view) ui() map[string]any {
 	history := []uiParty{}
 	for i := len(v.parties) - 1; i >= 0; i-- {
 		x := v.parties[i]
-		r := uiParty{Title: partyTitle(x, partyFiles(x)), Line: v.partyLine(x), Button: historyButton(x, time.Now()), Videos: []string{}}
-		for _, vid := range x.Videos {
+		shown, more := v.history.shownVideos(x)
+		r := uiParty{Title: partyTitle(x, partyFiles(x)), Line: v.partyLine(x), Button: historyButton(x, time.Now()), Videos: []string{}, More: more}
+		for _, vid := range shown {
 			r.Videos = append(r.Videos, vid.Name+", "+v.videoWhen(vid))
 		}
 		history = append(history, r)

@@ -82,7 +82,9 @@ on, for scripts and emoji the bundled ones lack.
   - **History**: recent parties, newest first, each titled by its file's full path (a
     playlist by its folder's), and **Continue** (filled moss) on a party over the internet,
     **Watch again** (outlined) on a peer-to-peer one, then a trash can with a quiet rule-coloured
-    border (A of three, over a red Delete and a corner ×) that asks before deleting that party
+    border (A of three, over a red Delete and a corner ×) that asks before deleting that party.
+    A party of several videos shows only the last played, a quiet "N more" pill beside it
+    unfolding the rest newest first (C of three, over a ▸ fold and a one-line summary)
   - **Settings**: the defaults, then **About** (version, Update button; on Windows and macOS
     one row each for mpv, ffmpeg and yt-dlp: version and path, how to update yt-dlp, and for
     a missing one an `i` that unfolds how to install it by hand; saved-files folder). A red dot on the tab means an update is available.
