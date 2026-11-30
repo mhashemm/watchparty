@@ -78,8 +78,11 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
   has drawn it and routed its input, after `frame` returns. An art item keeps its translation apart
   (`At`), so a shape that only moves is the same shape and found again.
 - **Closing the window ends everything:** `DestroyEvent` → the party's context cancelled,
-  `Run` waited for, exit. A signal or a restart cancels the app's context, which closes the
-  window the same way. No goroutine outlives `wg.Wait()`.
+  `Run` waited for, exit. **An empty `ViewEvent` ends the loop too** (not on macOS, where it
+  only means detached): Gio has already taken the `DestroyEvent` it comes with, and the next
+  `Event` opens a new window, which hung forever when that failed. A signal or a restart
+  cancels the app's context, which closes the window the same way. No goroutine outlives
+  `wg.Wait()`.
 - **macOS:** `app.Main` must own the main thread, and the bundle must not set `LSUIElement`
   (it hides the window's Dock icon).
 - **Title bar:** Linux asks for `Decorated(false)`, so the desktop draws the bar when it will
