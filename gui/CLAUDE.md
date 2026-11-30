@@ -95,7 +95,9 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
   the shortcuts, plus relaunch properties naming `watchparty-gui.exe`; without it a pinned
   shortcut gets a second taskbar button. The icon is resource 1, which Gio loads. Windows
   keeps an app's own title bar light in dark mode unless asked: `darkFrame` sets
-  `DWMWA_USE_IMMERSIVE_DARK_MODE` (20, or 19 before 20H1) whenever `dark` changes.
+  `DWMWA_USE_IMMERSIVE_DARK_MODE` (20, or 19 before 20H1) whenever `dark` changes, **through
+  `w.Run`, on the window's thread**: mid-frame that thread waits on ours in a Go select, not
+  Windows' message loop, and a message the call sent it hung both.
 - **In-window dialogs** (`modal`): the first button has the focus when one opens, Escape
   cancels, and the backdrop takes every click under it.
 

@@ -134,7 +134,10 @@ func (g *gui) window(w *app.Window) error {
 			}
 			v.frame(gtx)
 			if hwnd != 0 && (!framed || frameDark != v.dark) {
-				darkFrame(hwnd, v.dark)
+				// on the window's own thread: mid-frame it waits on this one in a Go select,
+				// not Windows' message loop, so a message the call sends it hung them both
+				dark := v.dark
+				w.Run(func() { darkFrame(hwnd, dark) })
 				framed, frameDark = true, v.dark
 			}
 			e.Frame(gtx.Ops)
