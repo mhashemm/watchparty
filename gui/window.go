@@ -160,11 +160,16 @@ func (v *view) tabRow(gtx C) D {
 			if tabNames[i] == v.tab || v.tab == "" && i == 0 {
 				s = bTabOn
 			}
+			dot := i == 2 && v.updateDot
+			if dot {
+				// room for the dot after the word, inside the pill
+				s.box.inset.Right += 6 + 8
+			}
 			d := v.th.button(gtx, &v.tabs[i], s, false, label[i])
-			if i == 2 && v.updateDot {
+			if dot {
 				// .dot: 8dp berry, 6dp after the word, its middle a little over the text's
 				r := gtx.Dp(8)
-				x, y := d.Size.X-gtx.Dp(16)-r+gtx.Dp(2), d.Size.Y/2-r/2-gtx.Dp(1)
+				x, y := d.Size.X-gtx.Dp(16)-r, d.Size.Y/2-r/2-gtx.Dp(1)
 				rrect(gtx, image.Rect(x, y, x+r, y+r), r/2, art.Berry)
 			}
 			return d
