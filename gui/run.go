@@ -81,6 +81,15 @@ func (g *gui) window(w *app.Window) error {
 		frameDark bool
 		closing   bool
 	)
+	// gone saves the window as it was left, for the next start
+	gone := func(err error) error {
+		if left.W > 0 {
+			if err := g.saveWindow(left); err != nil {
+				log.Printf("gui: saving the window's size: %v\n", err)
+			}
+		}
+		return err
+	}
 	for {
 		e := w.Event()
 		if g.ctx.Err() != nil && !closing {
@@ -89,12 +98,7 @@ func (g *gui) window(w *app.Window) error {
 		}
 		switch e := e.(type) {
 		case app.DestroyEvent:
-			if left.W > 0 {
-				if err := g.saveWindow(left); err != nil {
-					log.Printf("gui: saving the window's size: %v\n", err)
-				}
-			}
-			return e.Err
+			return gone(e.Err)
 		case app.ConfigEvent:
 			if e.Config.Focused != v.focused {
 				v.focused = e.Config.Focused
@@ -130,11 +134,22 @@ func (g *gui) window(w *app.Window) error {
 			}
 			v.frame(gtx)
 			if hwnd != 0 && (!framed || frameDark != v.dark) {
-				darkFrame(hwnd, v.dark)
+				// on the window's own thread: mid-frame it waits on this one in a Go select,
+				// not Windows' message loop, so a message the call sends it hung them both
+				dark := v.dark
+				w.Run(func() { darkFrame(hwnd, dark) })
 				framed, frameDark = true, v.dark
 			}
 			e.Frame(gtx.Ops)
 		case app.ViewEvent:
+			// an empty view is the window gone: X11, Wayland and Windows send it with their
+			// DestroyEvent, which Gio has already taken and hands out after it. Asking for it
+			// would open a new window instead, and when that fails its DestroyEvent waits
+			// forever on Gio's frame timer, stopped by the first: the closed window never
+			// exits. macOS sends one when the view is only detached
+			if !e.Valid() && runtime.GOOS != "darwin" {
+				return gone(nil)
+			}
 			hwnd, framed = viewHandle(e), false
 			viewEvent(e, g.exe)
 		}

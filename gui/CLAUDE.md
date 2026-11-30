@@ -78,8 +78,11 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
   has drawn it and routed its input, after `frame` returns. An art item keeps its translation apart
   (`At`), so a shape that only moves is the same shape and found again.
 - **Closing the window ends everything:** `DestroyEvent` → the party's context cancelled,
-  `Run` waited for, exit. A signal or a restart cancels the app's context, which closes the
-  window the same way. No goroutine outlives `wg.Wait()`.
+  `Run` waited for, exit. **An empty `ViewEvent` ends the loop too** (not on macOS, where it
+  only means detached): Gio has already taken the `DestroyEvent` it comes with, and the next
+  `Event` opens a new window, which hung forever when that failed. A signal or a restart
+  cancels the app's context, which closes the window the same way. No goroutine outlives
+  `wg.Wait()`.
 - **macOS:** `app.Main` must own the main thread, and the bundle must not set `LSUIElement`
   (it hides the window's Dock icon).
 - **Title bar:** Linux asks for `Decorated(false)`, so the desktop draws the bar when it will
@@ -92,7 +95,9 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
   the shortcuts, plus relaunch properties naming `watchparty-gui.exe`; without it a pinned
   shortcut gets a second taskbar button. The icon is resource 1, which Gio loads. Windows
   keeps an app's own title bar light in dark mode unless asked: `darkFrame` sets
-  `DWMWA_USE_IMMERSIVE_DARK_MODE` (20, or 19 before 20H1) whenever `dark` changes.
+  `DWMWA_USE_IMMERSIVE_DARK_MODE` (20, or 19 before 20H1) whenever `dark` changes, **through
+  `w.Run`, on the window's thread**: mid-frame that thread waits on ours in a Go select, not
+  Windows' message loop, and a message the call sent it hung both.
 - **In-window dialogs** (`modal`): the first button has the focus when one opens, Escape
   cancels, and the backdrop takes every click under it.
 
