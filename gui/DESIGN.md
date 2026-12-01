@@ -123,6 +123,10 @@ on, for scripts and emoji the bundled ones lack.
     People didn't see the row scrolls, so each end with more has a round arrow that scrolls a
     rowful less one, and fades inside its border; an emoji an end cuts scrolls as its arrow does,
     in both (mpv dims it): A and B of three together, the user's pick over a position bar.
+- **A right-click on a text field** opens Cut, Copy, Paste and Select all at the pointer: the
+  card's paper and bark border around a desktop menu's rows, each key in grey on the right,
+  moss on the row under the mouse (the user's mix of a card and a plain list, over a row of
+  pills). The field keeps its focus ring while its menu is open (the user's pick).
 - **Voice:** plain, active, sentence case. The title is "Hahas and Hehes Watch Party"
   with a small mushroom. The medical theme lives in names only: "Vitals", "Patient
   chart" (the raw log), and every error starts with "Diagnosis:" then what happened

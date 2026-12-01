@@ -270,7 +270,12 @@ func scenes() map[string]scene {
 				v.updateDot = true
 				v.dialog = &modal{title: "Update installed", text: "Version v0.0.59 is installed. A restart is required to start using it.", later: "Restart later", now: "Restart now"}
 			}},
-		"party-form":   {height: 1350, at: 27 * time.Second, settings: savedSettings},
+		"party-form": {height: 1350, at: 27 * time.Second, settings: savedSettings},
+		"field-menu": {at: 27 * time.Second, settings: savedSettings, setup: func(v *view) {
+			v.menu.e, v.menu.at = &v.party.hostname, image.Pt(80, 618)
+			v.party.hostname.SetCaret(0, 2)
+			v.party.hostname.PaintSelectionWhenUnfocused = true
+		}},
 		"party-direct": {height: 1350, at: 27 * time.Second, settings: savedSettings, js: `setMode("direct")`, setup: func(v *view) { v.party.mode.Value = "direct" }},
 		"party-starting": {at: 27 * time.Second, settings: savedSettings, form: relay, ran: true, running: true, lines: func(w *watch) []string {
 			return recorded(w, 0, `checking 1 of 1: "Big Buck Bunny.mkv"`, "file fingerprint: 9f2c4e", "your address to share is "+invite)

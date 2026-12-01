@@ -179,6 +179,129 @@ func TestTheFirstEscapeOrPressClosesTheTips(t *testing.T) {
 	}
 }
 
+// A press takes the keys from a field unless it lands on the field: on empty space, beside
+// it or on a button it lets go, on its text it doesn't, and on its padding it focuses it, the
+// caret nearest.
+func TestAPressLetsGoOfAFieldUnlessItLandsOnIt(t *testing.T) {
+	t.Parallel()
+	f := newFields(t)
+	for _, c := range []struct {
+		name string
+		x, y float32
+		keep bool
+	}{
+		{"empty space", 400, 400, false},
+		{"beside the field", 10, fieldY, false},
+		{"a button", 60, 200, false},
+		{"its text", 60, fieldY, true},
+		{"its left padding", 26, fieldY, true},
+		{"its top padding", 150, 24, true},
+	} {
+		f.press(pointer.ButtonPrimary, 150, fieldY)
+		if !f.focused() {
+			t.Fatal("a click on the field's text didn't focus it")
+		}
+		f.press(pointer.ButtonPrimary, c.x, c.y)
+		if f.focused() != c.keep {
+			t.Errorf("a press on %s: the field has the keys %v, want %v", c.name, f.focused(), c.keep)
+		}
+	}
+	if f.clicked != 1 {
+		t.Errorf("the button was clicked %d times, want 1", f.clicked)
+	}
+	// a right-click on empty space lets go too (the user's pick), and opens nothing
+	f.press(pointer.ButtonPrimary, 150, fieldY)
+	f.press(pointer.ButtonSecondary, 400, 400)
+	if f.focused() || f.v.menu.e != nil {
+		t.Errorf("a right-click on empty space: the field has the keys %v, a menu is open %v", f.focused(), f.v.menu.e != nil)
+	}
+	// the text stays the editor's own: a double-click there still selects a word
+	f.at += time.Second
+	for range 2 {
+		f.at += 50 * time.Millisecond
+		for _, k := range []pointer.Kind{pointer.Press, pointer.Release} {
+			f.send(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(60, fieldY), Time: f.at})
+		}
+	}
+	if f.e.SelectionLen() == 0 {
+		t.Error("a double-click on the field's text selected nothing")
+	}
+	for _, c := range []struct {
+		name  string
+		x     float32
+		caret int
+	}{{"left", 26, 0}, {"right", 314, len(menuText)}} {
+		f.press(pointer.ButtonPrimary, 400, 400)
+		f.press(pointer.ButtonPrimary, c.x, fieldY)
+		if s, _ := f.e.Selection(); !f.focused() || s != c.caret {
+			t.Errorf("a press on the %s padding: the field has the keys %v, caret %d, want true, %d", c.name, f.focused(), s, c.caret)
+		}
+	}
+}
+
+// A press inside a dialog, on its text or behind it, leaves the keys on its first button, as
+// it opened with: Enter still presses it.
+func TestADialogKeepsItsKeysOnAPress(t *testing.T) {
+	t.Parallel()
+	f := newFields(t)
+	f.v.ask(confirm{title: "Delete this party?", text: "It goes from your history.", ok: "Delete", do: func() {}})
+	d := f.v.dialog
+	f.frame()
+	f.frame()
+	if !f.router.Source().Focused(&d.cancel) {
+		t.Fatal("the dialog opened without the keys on its first button")
+	}
+	for _, at := range []f32.Point{{X: 10, Y: 10}, {X: 280, Y: 470}} {
+		f.press(pointer.ButtonPrimary, at.X, at.Y)
+		if !f.router.Source().Focused(&d.cancel) {
+			t.Errorf("a press at %v took the keys from the dialog's first button", at)
+		}
+	}
+	f.send(key.Event{Name: key.NameReturn, State: key.Press}, key.Event{Name: key.NameReturn, State: key.Release})
+	if f.v.dialog != nil {
+		t.Error("Enter didn't press the dialog's first button")
+	}
+}
+
+// The frame draws through layers: a press on the window's margin takes the keys from a field,
+// and the wheel there still scrolls the page.
+func TestThePageLetsGoOfAFieldOnAPressElsewhere(t *testing.T) {
+	t.Parallel()
+	sh, err := newShaper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newView(&theme{shaper: sh}, time.Unix(0, 0))
+	v.still = true
+	var router input.Router
+	frame := func(focus any) {
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Now: time.Unix(100, 0), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(560, 940)), Source: router.Source()}
+		v.frame(gtx)
+		if focus != nil {
+			gtx.Execute(key.FocusCmd{Tag: focus})
+		}
+		router.Frame(&ops)
+	}
+	frame(nil)
+	frame(&v.party.hostname)
+	if !router.Source().Focused(&v.party.hostname) {
+		t.Fatal("the name field didn't take the keys")
+	}
+	for _, k := range []pointer.Kind{pointer.Move, pointer.Press, pointer.Release} {
+		router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(6, 500)})
+		frame(nil)
+	}
+	if router.Source().Focused(&v.party.hostname) {
+		t.Error("a press on the window's margin left the name field focused")
+	}
+	router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(6, 500), Scroll: f32.Pt(0, 50)})
+	frame(nil)
+	if v.list.Position.Offset == 0 && v.list.Position.First == 0 {
+		t.Error("the wheel over the margin didn't scroll the page")
+	}
+}
+
 // The scenes' time stops while they rest and goes on from there: back in focus, the turtles
 // are where they were left, not where they would have walked to.
 func TestTheScenesCarryOnWhereTheyStopped(t *testing.T) {

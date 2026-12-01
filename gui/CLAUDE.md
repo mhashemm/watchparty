@@ -100,6 +100,10 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
   Windows' message loop, and a message the call sent it hung both.
 - **In-window dialogs** (`modal`): the first button has the focus when one opens, Escape
   cancels, and the backdrop takes every click under it.
+- **Presses and keys go in `layers`' order**, which the tests draw through too: every press
+  first lets go of the keys (`presses`), so whatever takes them on it must ask later in the
+  frame; Gio gives a key to the first code that asks. An overlay with its own rules for
+  presses and Escape (a dialog, a field's menu) joins `overlayOpen`.
 
 ## Drawing like the page (`theme.go`)
 

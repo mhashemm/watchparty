@@ -125,13 +125,13 @@ func (v *view) settingsTab(gtx C) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D { return v.heading(gtx, "Defaults") }),
 		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Default relay address", func(gtx C) D { return v.th.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "Filled in for you on the Party page.")
+			return v.field(gtx, "Default relay address", func(gtx C) D { return v.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "Filled in for you on the Party page.")
 		}),
 		layout.Rigid(func(gtx C) D {
 			return v.field(gtx, "mpv path", func(gtx C) D { return v.browseRow(gtx, &t.mpv, v.about.defaultMpv, &t.browseMpv) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Extra mpv options", func(gtx C) D { return v.th.input(gtx, &t.mpvFlags, "--fullscreen --volume=70", 12, 1, false) }, "")
+			return v.field(gtx, "Extra mpv options", func(gtx C) D { return v.input(gtx, &t.mpvFlags, "--fullscreen --volume=70", 12, 1, false) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
 			return v.field(gtx, "Theme", func(gtx C) D {
@@ -156,10 +156,10 @@ func (v *view) settingsTab(gtx C) D {
 		layout.Rigid(func(gtx C) D {
 			return pair(gtx,
 				func(gtx C) D {
-					return v.field(gtx, "Room create key", func(gtx C) D { return v.th.input(gtx, &t.createKey, "Only to start a party on a relay", 12, 1, false) }, "")
+					return v.field(gtx, "Room create key", func(gtx C) D { return v.input(gtx, &t.createKey, "Only to start a party on a relay", 12, 1, false) }, "")
 				},
 				func(gtx C) D {
-					return v.field(gtx, "Public port", func(gtx C) D { return v.th.input(gtx, &t.pport, "6969", 12, 1, false) }, "")
+					return v.field(gtx, "Public port", func(gtx C) D { return v.input(gtx, &t.pport, "6969", 12, 1, false) }, "")
 				})
 		}),
 		layout.Rigid(func(gtx C) D {
@@ -185,7 +185,7 @@ func (v *view) settingsTab(gtx C) D {
 // browseRow is a field and its Browse button, as tall as the field.
 func (v *view) browseRow(gtx C, e *widget.Editor, hint string, browse *widget.Clickable) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx C) D { return v.th.input(gtx, e, hint, 12, 1, false) }),
+		layout.Flexed(1, func(gtx C) D { return v.input(gtx, e, hint, 12, 1, false) }),
 		layout.Rigid(layout.Spacer{Width: 8}.Layout),
 		layout.Rigid(func(gtx C) D {
 			gtx.Constraints.Min.Y = v.th.lineBox(gtx, tBody).height + gtx.Dp(24)

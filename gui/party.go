@@ -217,12 +217,12 @@ func (v *view) partyForm(gtx C, t *partyTab, running bool) D {
 				return v.field(gtx, "Got an invite? Paste it here", func(gtx C) D {
 					// a textarea is inline: its line keeps the text's descent under it
 					return layout.Inset{Bottom: unit.Dp(float32(v.th.lineBox(gtx, tBody).below) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx C) D {
-						return v.th.input(gtx, &t.invite, "-relay ws://… -room … -secret …   or   -addrs 192.168.1.5:6969 -secret …", 12, 2, false)
+						return v.input(gtx, &t.invite, "-relay ws://… -room … -secret …   or   -addrs 192.168.1.5:6969 -secret …", 12, 2, false)
 					})
 				}, hint)
 			}),
 			layout.Rigid(func(gtx C) D {
-				return v.field(gtx, "Your name", func(gtx C) D { return v.th.input(gtx, &t.hostname, "Shown to everyone when you pause", 12, 1, false) }, "")
+				return v.field(gtx, "Your name", func(gtx C) D { return v.input(gtx, &t.hostname, "Shown to everyone when you pause", 12, 1, false) }, "")
 			}),
 			layout.Rigid(func(gtx C) D {
 				return v.field(gtx, "File", func(gtx C) D {
@@ -230,7 +230,7 @@ func (v *view) partyForm(gtx C, t *partyTab, running bool) D {
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 								layout.Flexed(1, func(gtx C) D {
-									return v.th.input(gtx, &t.file, "Path to a video, .torrent or magnet link", 12, 1, false)
+									return v.input(gtx, &t.file, "Path to a video, .torrent or magnet link", 12, 1, false)
 								}),
 								layout.Rigid(layout.Spacer{Width: 8}.Layout),
 								layout.Rigid(func(gtx C) D {
@@ -296,15 +296,15 @@ func goLabel(running bool) string {
 func (v *view) relayFields(gtx C, t *partyTab) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Relay address", func(gtx C) D { return v.th.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "")
+			return v.field(gtx, "Relay address", func(gtx C) D { return v.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
 			return pair(gtx,
 				func(gtx C) D {
-					return v.field(gtx, "Room", func(gtx C) D { return v.th.input(gtx, &t.room, "New room if empty", 12, 1, false) }, "")
+					return v.field(gtx, "Room", func(gtx C) D { return v.input(gtx, &t.room, "New room if empty", 12, 1, false) }, "")
 				},
 				func(gtx C) D {
-					return v.field(gtx, "Secret", func(gtx C) D { return v.th.input(gtx, &t.secret, "New secret if empty", 12, 1, false) }, "")
+					return v.field(gtx, "Secret", func(gtx C) D { return v.input(gtx, &t.secret, "New secret if empty", 12, 1, false) }, "")
 				})
 		}),
 		layout.Rigid(func(gtx C) D {
@@ -325,15 +325,15 @@ func (v *view) directFields(gtx C, t *partyTab) D {
 			}, "")
 		}),
 		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Friend's address", func(gtx C) D { return v.th.input(gtx, &t.addrs, "Leave empty if you're first", 12, 1, false) }, "")
+			return v.field(gtx, "Friend's address", func(gtx C) D { return v.input(gtx, &t.addrs, "Leave empty if you're first", 12, 1, false) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
 			return pair(gtx,
 				func(gtx C) D {
-					return v.field(gtx, "Secret", func(gtx C) D { return v.th.input(gtx, &t.psecret, "New secret if empty", 12, 1, false) }, "")
+					return v.field(gtx, "Secret", func(gtx C) D { return v.input(gtx, &t.psecret, "New secret if empty", 12, 1, false) }, "")
 				},
 				func(gtx C) D {
-					return v.field(gtx, "Your port", func(gtx C) D { return v.th.input(gtx, &t.port, "6969", 12, 1, false) }, "")
+					return v.field(gtx, "Your port", func(gtx C) D { return v.input(gtx, &t.port, "6969", 12, 1, false) }, "")
 				})
 		}),
 	)
@@ -769,7 +769,7 @@ func (v *view) chatBox(gtx C, away bool, said []said) D {
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx C) D { return v.th.input(gtx, &t.chat, placeholder, 999, 1, away) }),
+					layout.Flexed(1, func(gtx C) D { return v.input(gtx, &t.chat, placeholder, 999, 1, away) }),
 					layout.Rigid(layout.Spacer{Width: 8}.Layout),
 					layout.Rigid(func(gtx C) D {
 						s := bRound
