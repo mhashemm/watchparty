@@ -21,7 +21,8 @@ import (
 
 // fields is two text fields, 300×44, at (20, 20) and (20, 100), their text from 14 in and 12
 // down (a 2dp border, 12dp and 10dp padding), and a button at (20, 180), drawn through the
-// frame's layers. hidden leaves the first field out of a frame, disabled draws it disabled.
+// frame's layers in a 560×940 window. hidden leaves the first field out of a frame, disabled
+// draws it disabled; win and nextAt move the window's edge and the second field.
 type fields struct {
 	v                *view
 	e, next          widget.Editor
@@ -29,6 +30,8 @@ type fields struct {
 	clicked          int
 	router           input.Router
 	hidden, disabled bool
+	win              image.Point
+	nextAt           int
 	// at is the time of the last press: a second apart, or Gio counts double clicks
 	at time.Duration
 }
@@ -43,7 +46,7 @@ func newFields(t *testing.T) *fields {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fields{v: newView(&theme{shaper: sh}, time.Unix(0, 0))}
+	f := &fields{v: newView(&theme{shaper: sh}, time.Unix(0, 0)), win: image.Pt(560, 940), nextAt: 100}
 	f.e.SingleLine, f.next.SingleLine = true, true
 	f.e.SetText(menuText)
 	f.frame()
@@ -52,7 +55,7 @@ func newFields(t *testing.T) *fields {
 
 func (f *fields) frame() {
 	var ops op.Ops
-	gtx := layout.Context{Ops: &ops, Now: time.Unix(100, 0), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(560, 940)), Source: f.router.Source()}
+	gtx := layout.Context{Ops: &ops, Now: time.Unix(100, 0), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(f.win), Source: f.router.Source()}
 	f.v.layers(gtx, func(gtx C) {
 		draw := func(e *widget.Editor, y int, disabled bool) {
 			g := gtx
@@ -63,7 +66,7 @@ func (f *fields) frame() {
 		if !f.hidden {
 			draw(&f.e, 20, f.disabled)
 		}
-		draw(&f.next, 100, false)
+		draw(&f.next, f.nextAt, false)
 		if f.button.Clicked(gtx) {
 			f.clicked++
 		}
@@ -109,19 +112,29 @@ func (f *fields) open(t *testing.T, x float32) {
 	}
 }
 
-// pick clicks item i of the open menu, found by moving the mouse down it until it is over it.
-func (f *fields) pick(t *testing.T, i int) {
+// row finds item i of the open menu by moving the mouse up and down beside where it opened,
+// on either side, until it is over it.
+func (f *fields) row(t *testing.T, i int) f32.Point {
 	t.Helper()
 	at := f.v.menu.at
-	for y := at.Y; y < at.Y+200; y += 3 {
-		p := f32.Pt(float32(at.X+40), float32(y))
-		f.send(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: p})
-		if f.v.menu.items[i].Hovered() {
-			f.press(pointer.ButtonPrimary, p.X, p.Y)
-			return
+	for _, x := range []int{at.X + 40, at.X - 40} {
+		for y := at.Y - 200; y < at.Y+200; y += 3 {
+			p := f32.Pt(float32(x), float32(y))
+			f.send(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: p})
+			if f.v.menu.items[i].Hovered() {
+				return p
+			}
 		}
 	}
 	t.Fatalf("no row of the menu is %s, or it is off", menuItems[i].label)
+	return f32.Point{}
+}
+
+// pick clicks item i of the open menu.
+func (f *fields) pick(t *testing.T, i int) {
+	t.Helper()
+	p := f.row(t, i)
+	f.press(pointer.ButtonPrimary, p.X, p.Y)
 }
 
 func (f *fields) focused() bool { return f.router.Source().Focused(&f.e) }
@@ -237,5 +250,28 @@ func TestTheFieldMenuClosesOnAnythingElse(t *testing.T) {
 	f.press(pointer.ButtonSecondary, 60, fieldY)
 	if f.v.menu.e != nil {
 		t.Error("a disabled field opened a menu")
+	}
+}
+
+// Where the menu would run off the window, it opens to the pointer's left and above it, as the
+// bottom of the party page's chat needs.
+func TestTheFieldMenuTurnsBackFromTheWindowsEdges(t *testing.T) {
+	t.Parallel()
+	f := newFields(t)
+	f.win, f.nextAt = image.Pt(400, 900), 840
+	f.next.SetText(menuText)
+	f.frame()
+	at := f32.Pt(310, 860)
+	f.press(pointer.ButtonSecondary, at.X, at.Y)
+	if f.v.menu.e != &f.next {
+		t.Fatal("a right-click on the field by the corner didn't open its menu")
+	}
+	// Select all is the last row: once it is left of and above the pointer, all of them are
+	if p := f.row(t, 3); p.X >= at.X || p.Y >= at.Y {
+		t.Errorf("by the window's corner the menu's last row is at %v, not left of and above the pointer at %v", p, at)
+	}
+	f.pick(t, 3)
+	if f.next.SelectionLen() != len(menuText) {
+		t.Errorf("Select all from the turned menu selected %d", f.next.SelectionLen())
 	}
 }

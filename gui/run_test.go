@@ -209,6 +209,12 @@ func TestAPressLetsGoOfAFieldUnlessItLandsOnIt(t *testing.T) {
 	if f.clicked != 1 {
 		t.Errorf("the button was clicked %d times, want 1", f.clicked)
 	}
+	// a right-click on empty space lets go too (the user's pick), and opens nothing
+	f.press(pointer.ButtonPrimary, 150, fieldY)
+	f.press(pointer.ButtonSecondary, 400, 400)
+	if f.focused() || f.v.menu.e != nil {
+		t.Errorf("a right-click on empty space: the field has the keys %v, a menu is open %v", f.focused(), f.v.menu.e != nil)
+	}
 	// the text stays the editor's own: a double-click there still selects a word
 	f.at += time.Second
 	for range 2 {
