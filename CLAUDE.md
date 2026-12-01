@@ -134,7 +134,8 @@ or no party:** a joiner whose fingerprint differs is refused with 409. `-playlis
   dependency only when the alternative isn't a few lines; keep direct ones on their latest.
 - **Visual taste is the user's call.** Render options side by side and apply only the
   pick (`gui/DESIGN.md`). Screenshots at the real 560×940 window size.
-- **Change only what was asked.** A reverted change stays reverted.
+- **Change only what was asked, the simplest way that works.** A reverted change stays reverted.
+  Asked to review, judge what was asked; anything beyond it is a suggestion, never a weak point.
 - Keep the product's theme (forest palette, mushrooms, turtles, the cat Fosdo2)
   neutral in docs and commits: never tie it to a person.
 
@@ -142,9 +143,8 @@ or no party:** a joiner whose fingerprint differs is refused with 409. `-playlis
 
 - `make e2e` runs in a container, Windows code only in CI; say what wasn't verified. By hand:
   `./relay` on a high port, mpv `--vo=null --ao=null`, GUIs on Xvfb by `xdotool` (`gui/CLAUDE.md`).
-- Isolate a run by hand in a `mktemp -d` folder: `XDG_*` and `HOME` inside it, `PATH` with
-  only `mpv` and a no-op `xdg-open`, `DBUS_SESSION_BUS_ADDRESS` at a dead path (godbus
-  finds the desktop's bus by itself). Never pop UI on the user's screen; leave
-  click-throughs to the user with a built binary.
+- Isolate a run by hand in a `mktemp -d` folder: `XDG_*` and `HOME` inside it, `PATH` with only
+  `mpv` and a no-op `xdg-open`, `DBUS_SESSION_BUS_ADDRESS` at a dead path (godbus finds the
+  desktop's bus by itself). Never pop UI on the user's screen; they click through a built binary.
 - Clean up by literal path and saved PID, or `pkill -x` for names of ≤15 characters; **never
   `pkill -f`**, it kills its own shell.
