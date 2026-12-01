@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	gioevent "gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -31,7 +32,11 @@ type view struct {
 	start time.Time
 	mood  art.Mood
 	list  widget.List
-	bg    background
+	// menu is a text field's right-click menu (menu.go)
+	menu fieldMenu
+	// pressAt is where the last press was, in the window (presses)
+	pressAt image.Point
+	bg      background
 	// hearts float up from the cat when it is clicked
 	catTap widget.Clickable
 	hearts []heart
@@ -239,12 +244,11 @@ func (v *view) frame(gtx C) {
 	v.sync(gtx)
 	v.clock(gtx)
 	gtx = v.painted(gtx)
-	v.closeTips(gtx)
-	v.bg.paint(gtx)
-	v.list.Layout(gtx, 1, func(gtx C, _ int) D { return v.page(gtx) })
-	v.paintGround(gtx)
-	v.paintDialog(gtx)
-	v.watchPresses(gtx)
+	v.layers(gtx, func(gtx C) {
+		v.bg.paint(gtx)
+		v.list.Layout(gtx, 1, func(gtx C, _ int) D { return v.page(gtx) })
+		v.paintGround(gtx)
+	})
 	switch {
 	case len(v.hearts) > 0: // they follow a click: smooth whatever it costs
 		v.pace.frame(gtx.Now)
@@ -510,4 +514,44 @@ func (v *view) lede(gtx C, s string) D {
 			return v.th.text(gtx, tLede, s)
 		})
 	})
+}
+
+// layers draws page with what goes around it, in the order presses and keys need: the
+// window's presses and the tips' Escape read before the page's widgets ask, the dialog and a
+// field's menu over the page, the areas that see every press on top. Tests draw through it
+// too, so they have the window's order.
+func (v *view) layers(gtx C, page func(gtx C)) {
+	v.presses(gtx)
+	v.closeTips(gtx)
+	page(gtx)
+	v.paintDialog(gtx)
+	v.paintMenu(gtx)
+	v.watchPresses(gtx)
+	v.seePresses(gtx)
+}
+
+// overlayOpen is whether a dialog or a field's menu is open: each takes Escape and presses by
+// its own rules.
+func (v *view) overlayOpen() bool { return v.dialog != nil || v.menu.e != nil }
+
+// presses reads every press, first in the frame, from the area over the window
+// (seePresses): where it was in the window, for a field's menu to open at.
+func (v *view) presses(gtx C) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &v.pressAt, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if p, ok := ev.(pointer.Event); ok {
+			v.pressAt = image.Pt(int(p.Position.X), int(p.Position.Y))
+		}
+	}
+}
+
+// seePresses puts an area over the whole window that sees every press and passes it on, for
+// presses; it goes on top of everything else.
+func (v *view) seePresses(gtx C) {
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	gioevent.Op(gtx.Ops, &v.pressAt)
 }

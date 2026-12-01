@@ -507,8 +507,9 @@ func clipboardWrite(s string) clipboard.WriteCmd {
 }
 
 // input is a text field: white, a 2dp border that turns moss with an ochre ring when focused,
-// its hint in grey while empty.
-func (th *theme) input(gtx C, e *widget.Editor, hint string, radius unit.Dp, minLines int, disabled bool) D {
+// its hint in grey while empty. A right-click on it opens its menu (menu.go).
+func (v *view) input(gtx C, e *widget.Editor, hint string, radius unit.Dp, minLines int, disabled bool) D {
+	th := v.th
 	border := art.Rule
 	focused := gtx.Focused(e) && !disabled
 	if focused {
@@ -522,13 +523,17 @@ func (th *theme) input(gtx C, e *widget.Editor, hint string, radius unit.Dp, min
 	if radius >= 999 {
 		pad.Left = 16
 	}
-	return th.box(gtx, boxStyle{bg: art.White, border: border, borderW: 2, radius: radius, inset: pad, wide: true, ring: focused}, func(gtx C) D {
+	// shift is the editor's own offset down its line box
+	var shift int
+	box := boxStyle{bg: art.White, border: border, borderW: 2, radius: radius, inset: pad, wide: true, ring: focused}
+	d := th.box(gtx, box, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		// CSS's line box: 24dp a line, the glyphs in its middle
 		minY := gtx.Sp(unit.Sp(24 * max(minLines, 1)))
 		lb := th.lineBox(gtx, tBody)
 		lead := lb.height - lb.glyphs
 		gtx.Constraints.Min.Y = 0
+		shift = lb.shift
 		o := op.Offset(image.Pt(0, lb.shift)).Push(gtx.Ops)
 		e.LineHeight, e.LineHeightScale = 24, 1
 		var d D
@@ -556,6 +561,11 @@ func (th *theme) input(gtx C, e *widget.Editor, hint string, radius unit.Dp, min
 		d.Size.Y = max(d.Size.Y+lead, minY)
 		return d
 	})
+	if !disabled {
+		bw := borderPx(gtx, box.borderW)
+		v.watchField(gtx, e, d.Size, image.Pt(bw+gtx.Dp(pad.Left), bw+gtx.Dp(pad.Top)+shift))
+	}
+	return d
 }
 
 // check is a checkbox and its label (.check: 18dp, accent-color moss).

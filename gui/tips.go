@@ -235,9 +235,11 @@ func (v *view) richLine(gtx C, state *richtext.InteractiveText, st textStyle, te
 // press passes through watchPresses' area on its way. It asks for both while the tips are
 // closed too: Gio routes an event by what the frame before asked for, and the frame that opens
 // the tips (in its layout, after this) must already have asked, or the first Escape or press
-// is lost; with reduced motion no other frame comes between. A dialog has its own Escape.
+// is lost; with reduced motion no other frame comes between. A dialog and a field's menu have
+// their own Escape, which this would take: Gio gives a key to the first code in a frame that
+// asks for it.
 func (v *view) closeTips(gtx C) {
-	if v.dialog != nil {
+	if v.overlayOpen() {
 		return
 	}
 	for {
