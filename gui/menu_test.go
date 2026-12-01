@@ -20,11 +20,13 @@ import (
 )
 
 // fields is two text fields, 300×44, at (20, 20) and (20, 100), their text from 14 in and 12
-// down (a 2dp border, 12dp and 10dp padding), drawn through the frame's layers. hidden leaves
-// the first out of a frame, disabled draws it disabled.
+// down (a 2dp border, 12dp and 10dp padding), and a button at (20, 180), drawn through the
+// frame's layers. hidden leaves the first field out of a frame, disabled draws it disabled.
 type fields struct {
 	v                *view
 	e, next          widget.Editor
+	button           widget.Clickable
+	clicked          int
 	router           input.Router
 	hidden, disabled bool
 	// at is the time of the last press: a second apart, or Gio counts double clicks
@@ -62,6 +64,11 @@ func (f *fields) frame() {
 			draw(&f.e, 20, f.disabled)
 		}
 		draw(&f.next, 100, false)
+		if f.button.Clicked(gtx) {
+			f.clicked++
+		}
+		defer op.Offset(image.Pt(20, 180)).Push(gtx.Ops).Pop()
+		f.v.th.button(gtx, &f.button, bPlain, false, "Browse")
 	})
 	f.router.Frame(&ops)
 }

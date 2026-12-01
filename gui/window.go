@@ -10,6 +10,7 @@ import (
 
 	"gioui.org/f32"
 	gioevent "gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -535,7 +536,12 @@ func (v *view) layers(gtx C, page func(gtx C)) {
 func (v *view) overlayOpen() bool { return v.dialog != nil || v.menu.e != nil }
 
 // presses reads every press, first in the frame, from the area over the window
-// (seePresses): where it was in the window, for a field's menu to open at.
+// (seePresses): where it was in the window, for a field's menu to open at. And it takes the
+// keys from whatever has them, as a page does when a press lands on nothing that takes them:
+// what does take them on this press (a field, a selectable text) asks later in the frame and
+// has them, as Gio runs commands in order. Buttons don't, so a field loses its ring to one, as
+// in a browser. Not while an overlay is open: the menu's field keeps them through a pick, and
+// a dialog's first button keeps them for Enter.
 func (v *view) presses(gtx C) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &v.pressAt, Kinds: pointer.Press})
@@ -544,6 +550,9 @@ func (v *view) presses(gtx C) {
 		}
 		if p, ok := ev.(pointer.Event); ok {
 			v.pressAt = image.Pt(int(p.Position.X), int(p.Position.Y))
+			if !v.overlayOpen() {
+				gtx.Execute(key.FocusCmd{Tag: nil})
+			}
 		}
 	}
 }

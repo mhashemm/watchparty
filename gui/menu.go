@@ -35,27 +35,35 @@ var menuItems = [4]struct{ label, key string }{{"Cut", "X"}, {"Copy", "C"}, {"Pa
 // fieldTag tags the area over a field that sees the presses on it, its editor's too.
 type fieldTag struct{ e *widget.Editor }
 
-// watchField puts an area over a field of size, whose editor starts at origin, that sees every
-// press on it and passes it on: a right-click focuses the field, puts its caret there (or
-// keeps the selection it landed on, for Cut and Copy) and opens the menu, at the press in the
-// window (presses).
-func (v *view) watchField(gtx C, e *widget.Editor, size, origin image.Point) {
+// watchField puts an area over a field of size that sees every press on it and passes it on.
+// Its editor starts at origin and takes presses only inside text. A right-click focuses the
+// field, puts its caret there (or keeps the selection it landed on, for Cut and Copy) and opens
+// the menu, at the press in the window (presses). A left click on the padding around text, the
+// field too, focuses it with the caret nearest, as in a browser.
+func (v *view) watchField(gtx C, e *widget.Editor, size, origin image.Point, text image.Rectangle) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: fieldTag{e}, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
 		p, ok := ev.(pointer.Event)
-		if !ok || p.Buttons != pointer.ButtonSecondary {
+		if !ok {
 			continue
 		}
-		at := image.Pt(int(p.Position.X), int(p.Position.Y)).Sub(origin)
-		if !inSelection(e, at) {
+		pt := image.Pt(int(p.Position.X), int(p.Position.Y))
+		at := pt.Sub(origin)
+		switch {
+		case p.Buttons == pointer.ButtonSecondary:
+			if !inSelection(e, at) {
+				c := caretAt(e, at)
+				e.SetCaret(c, c)
+			}
+			v.menu.e, v.menu.at, v.menu.had = e, v.pressAt, false
+		case !pt.In(text):
 			c := caretAt(e, at)
 			e.SetCaret(c, c)
 		}
 		gtx.Execute(key.FocusCmd{Tag: e})
-		v.menu.e, v.menu.at, v.menu.had = e, v.pressAt, false
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()

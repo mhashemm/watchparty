@@ -563,7 +563,8 @@ func (v *view) input(gtx C, e *widget.Editor, hint string, radius unit.Dp, minLi
 	})
 	if !disabled {
 		bw := borderPx(gtx, box.borderW)
-		v.watchField(gtx, e, d.Size, image.Pt(bw+gtx.Dp(pad.Left), bw+gtx.Dp(pad.Top)+shift))
+		text := image.Rect(bw+gtx.Dp(pad.Left), bw+gtx.Dp(pad.Top), d.Size.X-bw-gtx.Dp(pad.Right), d.Size.Y-bw-gtx.Dp(pad.Bottom))
+		v.watchField(gtx, e, d.Size, image.Pt(text.Min.X, text.Min.Y+shift), text)
 	}
 	return d
 }
