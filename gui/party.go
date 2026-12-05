@@ -39,7 +39,7 @@ type partyNow struct {
 // partyTab is the Party tab's widgets and what they remember between frames.
 type partyTab struct {
 	invite, hostname, file, relay, room, secret, addrs, psecret, port widget.Editor
-	playlist, local                                                   widget.Bool
+	playlist, anyFile, local                                          widget.Bool
 	mode                                                              widget.Enum
 	browse, goButton                                                  widget.Clickable
 	inviteFilled                                                      bool
@@ -93,7 +93,7 @@ func newPartyTab() *partyTab {
 // form is the Party form as the app starts it.
 func (t *partyTab) form(s settings) form {
 	f := form{Mode: t.mode.Value, File: t.file.Text(), Hostname: t.hostname.Text(), Relay: t.relay.Text(), Room: t.room.Text(),
-		Secret: t.secret.Text(), Local: t.local.Value, Playlist: t.playlist.Value, Port: t.port.Text(), Addrs: t.addrs.Text(),
+		Secret: t.secret.Text(), Local: t.local.Value, Playlist: t.playlist.Value, AnyFile: t.anyFile.Value, Port: t.port.Text(), Addrs: t.addrs.Text(),
 		CreateKey: s.CreateKey, CacheDir: s.CacheDir, PPort: s.PPort, Mpv: s.Mpv, MpvFlags: s.MpvFlags}
 	if f.Mode == "direct" {
 		f.Secret = t.psecret.Text()
@@ -103,7 +103,7 @@ func (t *partyTab) form(s settings) form {
 
 // fillInvite reads a pasted invite into the fields it names, as the page's input handler did.
 func (t *partyTab) fillInvite() {
-	mode, fields, playlist, filled := inviteFields(t.invite.Text())
+	mode, fields, playlist, anyFile, filled := inviteFields(t.invite.Text())
 	if mode == "" {
 		t.inviteFilled = false
 		return
@@ -115,6 +115,7 @@ func (t *partyTab) fillInvite() {
 	t.mode.Value = mode
 	if filled {
 		t.playlist.Value = playlist
+		t.anyFile.Value = anyFile
 	}
 	t.inviteFilled = filled
 }
@@ -243,6 +244,11 @@ func (v *view) partyForm(gtx C, t *partyTab, running bool) D {
 						layout.Rigid(func(gtx C) D {
 							return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
 								return v.th.check(gtx, &t.playlist, "Also load the other videos in this folder")
+							})
+						}),
+						layout.Rigid(func(gtx C) D {
+							return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+								return v.th.check(gtx, &t.anyFile, "Skip the file check: let in friends whose copy differs")
 							})
 						}),
 					)
