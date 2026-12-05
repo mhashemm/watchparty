@@ -761,8 +761,8 @@ func partyFiles(p session) int {
 
 // inviteFields is what a pasted invite fills in: the mode it switches to ("" for none), and
 // each field it names; filled is whether it named any, and only then does it set the
-// playlist box. Anything before "your address to share is" is ignored.
-func inviteFields(text string) (mode string, fields map[string]string, playlist, filled bool) {
+// playlist and file-check boxes. Anything before "your address to share is" is ignored.
+func inviteFields(text string) (mode string, fields map[string]string, playlist, anyFile, filled bool) {
 	if _, after, found := strings.Cut(text, "your address to share is"); found {
 		text = after
 	}
@@ -774,7 +774,7 @@ func inviteFields(text string) (mode string, fields map[string]string, playlist,
 	case containsField(t, "-addrs"):
 		mode, names = "direct", map[string]string{"-addrs": "addrs", "-secret": "psecret"}
 	default:
-		return "", nil, false, false
+		return "", nil, false, false, false
 	}
 	fields = map[string]string{}
 	for i := 0; i+1 < len(t); i++ {
@@ -782,7 +782,7 @@ func inviteFields(text string) (mode string, fields map[string]string, playlist,
 			fields[k] = t[i+1]
 		}
 	}
-	return mode, fields, containsField(t, "-playlist"), len(fields) > 0
+	return mode, fields, containsField(t, "-playlist"), containsField(t, "-anyFile"), len(fields) > 0
 }
 
 func containsField(t []string, f string) bool {

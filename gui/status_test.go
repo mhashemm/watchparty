@@ -369,18 +369,18 @@ func TestHistoryWords(t *testing.T) {
 
 func TestInviteFields(t *testing.T) {
 	t.Parallel()
-	mode, f, pl, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay ws://r -room AB -secret CD -playlist")
-	if mode != "relay" || !filled || !pl || f["relay"] != "ws://r" || f["room"] != "AB" || f["secret"] != "CD" {
+	mode, f, pl, any, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay ws://r -room AB -secret CD -playlist -anyFile")
+	if mode != "relay" || !filled || !pl || !any || f["relay"] != "ws://r" || f["room"] != "AB" || f["secret"] != "CD" {
 		t.Fatalf("relay invite: %q %v %v %v", mode, f, pl, filled)
 	}
-	mode, f, pl, filled = inviteFields("-addrs 1.2.3.4:6969 -secret S")
-	if mode != "direct" || !filled || pl || f["addrs"] != "1.2.3.4:6969" || f["psecret"] != "S" {
+	mode, f, pl, any, filled = inviteFields("-addrs 1.2.3.4:6969 -secret S")
+	if mode != "direct" || !filled || pl || any || f["addrs"] != "1.2.3.4:6969" || f["psecret"] != "S" {
 		t.Fatalf("direct invite: %q %v %v %v", mode, f, pl, filled)
 	}
-	if mode, _, _, filled := inviteFields("-relay"); mode != "relay" || filled {
+	if mode, _, _, _, filled := inviteFields("-relay"); mode != "relay" || filled {
 		t.Fatalf("a bare -relay switches the mode, fills nothing: %q %v", mode, filled)
 	}
-	if mode, _, _, filled := inviteFields("hello"); mode != "" || filled {
+	if mode, _, _, _, filled := inviteFields("hello"); mode != "" || filled {
 		t.Fatalf("not an invite: %q %v", mode, filled)
 	}
 }
