@@ -39,7 +39,6 @@ type form struct {
 	CacheDir  string `json:"cacheDir"`
 	Local     bool   `json:"local"`
 	Playlist  bool   `json:"playlist"`
-	AnyFile   bool   `json:"anyFile"`
 	Port      string `json:"port"`
 	PPort     string `json:"pport"`
 	Addrs     string `json:"addrs"`
@@ -73,7 +72,6 @@ func (f form) config() (party.Config, error) {
 		return cfg, errors.New("pick a video first")
 	}
 	cfg.Playlist = f.Playlist
-	cfg.AnyFile = f.AnyFile
 	cfg.CacheDir = strings.TrimSpace(f.CacheDir)
 	if f.Mode == "relay" {
 		cfg.Relay = strings.TrimSpace(f.Relay)

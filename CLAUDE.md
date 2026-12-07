@@ -47,7 +47,7 @@ once the safer. A peer's change reaches mpv as one set to the script, whose ack 
 playlist entry and the speed go over the wire, besides what is only shown: a stalled stream's seconds ready, for people to judge, and chat and reactions (`mpv/chat.go`, `react.go`), never logged nor stored: `Config.Heard` hands them to the GUI. Anything that would put nodes out of step (a seek or a speed change while
 playing, running out of cache, a mid-party join, a member leaving, a new playlist entry, a
 node that missed something, even while it had lost the relay) pauses the whole party, and someone resumes it by hand. Every pause carries where it stopped. **Same file,
-or no party:** a joiner whose fingerprint differs is refused with 409, unless the creator passed `-anyFile` (the invite carries it; everyone sends one constant). `-playlist` loads the file's folder.
+or no party:** a joiner whose fingerprint differs is refused with 409. `-playlist` loads the file's folder.
 
 ## Contracts between packages
 
