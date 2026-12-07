@@ -42,11 +42,8 @@ const (
 )
 
 type Config struct {
-	File     string
-	Playlist bool
-	// AnyFile lets in members whose file differs: everyone sends anyFile instead of their
-	// fingerprint, and the invite carries -anyFile so joiners do too
-	AnyFile    bool
+	File       string
+	Playlist   bool
 	CacheDir   string
 	Mpv        string
 	MpvFlags   string
@@ -122,9 +119,6 @@ func Run(parent context.Context, cfg Config) error {
 			return err
 		}
 		cfg.Playlist = v.playlist
-	}
-	if cfg.AnyFile {
-		v.id = anyFile
 	}
 	log.Printf("file fingerprint: %s\n", v.id)
 	startAt := cfg.Start
@@ -419,18 +413,11 @@ func waitExit(exited <-chan error, grace time.Duration) error {
 	}
 }
 
-// anyFile is the fingerprint everyone in an -anyFile party sends, as long as a real one.
-var anyFile = strings.Repeat("a", 64)
-
 func (cfg Config) playlistFlag() string {
-	s := ""
 	if cfg.Playlist {
-		s += " -playlist"
+		return " -playlist"
 	}
-	if cfg.AnyFile {
-		s += " -anyFile"
-	}
-	return s
+	return ""
 }
 
 // fingerprint identifies a video by its content alone, so the same file under
