@@ -26,7 +26,7 @@ const twemoji = "v17.0.3"
 // Reactions are the emoji in the picker, in its order, as their code points.
 var reactions = []string{
 	"1f602", "1f62d", "2639", "1f621", "1f97a", "1f60b", "1f92e", "1f919", "1f631", "1f62c", "1f610", "1fae4", "1fae8",
-	"1f62e", "1f49e", "1f493", "1f495", "1f494", "1f970", "1f92a", "1f92d", "1f975", "1f634", "1f922", "1f622", "1faea",
+	"1f62e", "1f49e", "1f493", "1f495", "1f494", "1f970", "1f92a", "1f92d", "1f975", "1f976", "1f634", "1f922", "1f622", "1faea",
 }
 
 // grid is drawing units per SVG unit: ASS drawings take whole numbers best, and \p4 divides
