@@ -18,7 +18,6 @@ const (
 
 type settings struct {
 	Hostname  string `json:"hostname"`
-	Relay     string `json:"relay"`
 	Mpv       string `json:"mpv"`
 	MpvFlags  string `json:"mpvFlags"`
 	CreateKey string `json:"createKey"`
@@ -50,7 +49,6 @@ type session struct {
 	Ended    time.Time `json:"ended,omitzero"`
 	File     string    `json:"file"`
 	Mode     string    `json:"mode"`
-	Relay    string    `json:"relay,omitempty"`
 	Room     string    `json:"room,omitempty"`
 	Playlist bool      `json:"playlist,omitempty"`
 	Secret   string    `json:"secret,omitempty"`
@@ -165,9 +163,6 @@ func (s *store) begin(f form) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Settings.Hostname = strings.TrimSpace(f.Hostname)
-	if s.Settings.Relay == "" && f.Mode == "relay" {
-		s.Settings.Relay = strings.TrimSpace(f.Relay)
-	}
 	if f.Mode == "direct" {
 		s.Settings.Local = f.Local
 		if p := strings.TrimSpace(f.Port); p != "" {
@@ -185,7 +180,7 @@ func (s *store) begin(f form) int {
 	}
 	sess := session{Started: time.Now(), File: strings.TrimSpace(f.File), Playlist: f.Playlist, Mode: f.Mode, Secret: strings.TrimSpace(f.Secret), People: []string{}}
 	if f.Mode == "relay" {
-		sess.Relay, sess.Room = strings.TrimSpace(f.Relay), strings.TrimSpace(f.Room)
+		sess.Room = strings.TrimSpace(f.Room)
 	} else {
 		sess.Addrs = strings.TrimSpace(f.Addrs)
 	}

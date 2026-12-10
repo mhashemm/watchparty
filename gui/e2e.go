@@ -265,9 +265,9 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 func (v *view) fill(name, val string) error {
 	t, p := v.party, v.prefs
 	eds := map[string]*widget.Editor{
-		"invite": &t.invite, "hostname": &t.hostname, "file": &t.file, "relay": &t.relay, "room": &t.room,
+		"invite": &t.invite, "hostname": &t.hostname, "file": &t.file, "room": &t.room,
 		"secret": &t.secret, "addrs": &t.addrs, "psecret": &t.psecret, "port": &t.port, "chat": &t.chat,
-		"set-relay": &p.relay, "mpv": &p.mpv, "mpvFlags": &p.mpvFlags, "createKey": &p.createKey,
+		"mpv": &p.mpv, "mpvFlags": &p.mpvFlags, "createKey": &p.createKey,
 		"pport": &p.pport, "cacheDir": &p.cacheDir,
 	}
 	bools := map[string]*widget.Bool{"playlist": &t.playlist, "local": &t.local, "members": &t.members, "chart": &t.chart, "said-more": &t.saidMore}
@@ -397,12 +397,12 @@ func (v *view) ui() map[string]any {
 		"chart": map[string]any{"open": t.chart.Value, "saved": t.saved, "saving": t.saving},
 		"error": t.err,
 		"form": map[string]any{"shown": !running, "mode": t.mode.Value, "invite": t.invite.Text(), "inviteFilled": t.inviteFilled,
-			"hostname": t.hostname.Text(), "file": t.file.Text(), "playlist": t.playlist.Value, "relay": t.relay.Text(),
+			"hostname": t.hostname.Text(), "file": t.file.Text(), "playlist": t.playlist.Value,
 			"room": t.room.Text(), "secret": t.secret.Text(), "addrs": t.addrs.Text(), "psecret": t.psecret.Text(),
 			"port": t.port.Text(), "local": t.local.Value, "picking": t.picking},
 		"go":      goLabel(running),
 		"history": history,
-		"settings": map[string]any{"relay": p.relay.Text(), "mpv": p.mpv.Text(), "mpvFlags": p.mpvFlags.Text(),
+		"settings": map[string]any{"mpv": p.mpv.Text(), "mpvFlags": p.mpvFlags.Text(),
 			"createKey": p.createKey.Text(), "pport": p.pport.Text(), "cacheDir": p.cacheDir.Text(), "picker": p.picker.Value, "theme": p.theme.Value,
 			"saved": p.saved, "mpvDefault": a.defaultMpv, "cacheDirDefault": a.defaultCacheDir, "picking": p.picking},
 		"about": map[string]any{"version": v.versionText(), "button": v.aboutButton(), "buttonOff": running || p.updating,

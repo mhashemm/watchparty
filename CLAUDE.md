@@ -22,7 +22,7 @@ make -j test                               # unit tests (-race) and e2e.py toget
 go test -race -short -count=30 -cpu=1,4,16 ./...  # stress a changed test; -short skips seed sweeps
 go mod tidy                                # run it yourself; CI only does go mod download
 make e2e E2E="--mode gui"                  # e2e.py in docker; python e2e_windows.py on Windows
-CREATE_KEY=k ./relay                       # :8080, then -relay ws://host:8080 -room r -secret s [-createKey k]
+CREATE_KEY=k ./relay                       # :8080; a -tags e2e build reaches it with WATCHPARTY_RELAY=ws://host:8080
 ```
 
 CI: `pr.yml` builds; unit, a new `SIM_SEED`, a `-short` stress; a job per e2e phase under `--jitter`; Windows.
@@ -32,8 +32,8 @@ CI: `pr.yml` builds; unit, a new `SIM_SEED`, a `-short` stress; a job per e2e ph
 `party.Run` is one node from start to finish. The CLI (`main.go`, flags → `Config`)
 and the GUI (`gui/`, form → `Config`, in-process) both call it. It wires:
 
-- **A transport:** the P2P HTTP mesh (`server/`, LAN IP or UPNP), or a websocket
-  relay (`-relay`, client `party/ws.go`, server `relay/`) for people behind carrier NAT. Both require the party's secret on every request.
+- **A transport:** the P2P HTTP mesh (`server/`, LAN IP or UPNP), or the websocket
+  relay built in (`-relay`, `party.RelayURL`; client `party/ws.go`, server `relay/`) for people behind carrier NAT. Both require the party's secret on every request.
 - **`mpv/`:** the JSON IPC client over a unix socket or Windows named pipe.
 - **Two channels:** `outgoing` (mpv → transport), `incoming` (transport → mpv): raw mpv JSON, never parsed.
 

@@ -54,7 +54,7 @@ var tips = []tip{
 	{title: "Chat", points: []string{
 		"Type in <b>Say something</b> and press Enter. It shows in the top-right corner of everyone's mpv for a few seconds, and under the box here. A message holds up to 200 characters.",
 		"Your own messages are green, so nobody can pass for you by taking your name.",
-		"Messages are never saved: not in your history, not in the Patient chart, and not by the relay, which only passes them on. Use a <b>wss://</b> relay so nobody else on the network can read them. They leave this page when the party ends.",
+		"Messages are never saved: not in your history, not in the Patient chart, and not by the relay, which only passes them on. They reach the relay encrypted, so nobody else on the network can read them. They leave this page when the party ends.",
 	}},
 	{title: "Reactions", points: []string{
 		"Press the smiley beside <b>Send</b>, or move the mouse over mpv and click the smiley in its bottom-right corner. Pick an emoji, scrolling for more: it bursts across everyone's mpv and shows under the box here.",
@@ -82,7 +82,7 @@ var tips = []tip{
 		"Other people on the torrent can see your IP address, and you upload to them while you watch.",
 	}},
 	{title: "Connecting", points: []string{
-		"<b>Over the internet</b> goes through a relay, and works from anywhere. Starting a party on a relay needs its create key: add it in Settings. Joining needs none.",
+		"<b>Over the internet</b> goes through a relay, and works from anywhere. Starting a party on the relay needs its create key: add it in Settings. Joining needs none.",
 		"<b>Peer-to-Peer</b> connects straight to your friends, with no relay. Untick its Wi-Fi box to reach them through your router instead.",
 	}},
 }

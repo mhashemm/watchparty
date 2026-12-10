@@ -40,9 +40,8 @@ disables: `Click` would pass a disabled one's `gtx.Disabled()`.
 ## The app (`main.go`)
 
 - **`form.config()`** trims every field; an empty port is `party.DefaultPort`. It
-  refuses an empty file, and an empty relay in relay mode, which `party.Run` would
-  otherwise treat as direct mode and try UPNP. It does **not** check the file's type,
-  so URLs work; only the picker filters.
+  refuses an empty file. It does **not** check the file's type, so URLs work; only the
+  picker filters.
 - **The log:** `log.SetOutput(io.MultiWriter(g, os.Stderr))`, with `g` first because
   stderr can be an invalid handle under `-H=windowsgui` and MultiWriter stops at the
   first error. `Write` takes `g.mu`, so **never `log` while holding `g.mu`**.
@@ -134,9 +133,8 @@ The look was matched to the old page row by row; these traps look like simplific
   atomically, 0600 in a 0700 directory: they hold the create key and room secrets. Saving needs
   `store.mu`; lock order is always `g.mu` → `store.mu`.
 - **Settings:** name, and `local`/`port` from the last peer-to-peer party, are remembered automatically,
-  the rest by the Settings tab's button. The first relay used becomes the default if none is set.
-  The window's size is `gui.json`'s `window`, saved as it closes: beside the settings, not in
-  them, so the Settings tab's copy can't save a stale one over it. The theme is saved as it's
+  the rest by the Settings tab's button. The window's size is `gui.json`'s `window`, saved as it
+  closes: beside the settings, not in them, so the Settings tab's copy can't save a stale one over it. The theme is saved as it's
   picked, by `saveTheme`, which Save leaves alone for the same reason.
 - **History**, up to 100 parties, filled in from log lines (`observe`): the *real* room and
   secret come from the invite line, not the form, which can leave them empty.

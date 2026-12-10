@@ -770,7 +770,7 @@ func inviteFields(text string) (mode string, fields map[string]string, playlist,
 	var names map[string]string
 	switch {
 	case containsField(t, "-relay"):
-		mode, names = "relay", map[string]string{"-relay": "relay", "-room": "room", "-secret": "secret"}
+		mode, names = "relay", map[string]string{"-room": "room", "-secret": "secret"}
 	case containsField(t, "-addrs"):
 		mode, names = "direct", map[string]string{"-addrs": "addrs", "-secret": "psecret"}
 	default:

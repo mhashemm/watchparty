@@ -14,7 +14,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 T = tempfile.mkdtemp(prefix="tmpswarm-", dir=HERE)
 BIN, RELAY, SEED = f"{T}/build/watchparty", f"{T}/build/relay", f"{T}/build/fakeseed"
 for out, pkg in ((BIN, "."), (RELAY, "./relay"), (SEED, "./party/fakeseed")):
-    subprocess.run(["go", "build", "-o", out, pkg], cwd=REPO, check=True)
+    subprocess.run(["go", "build", "-tags", "e2e", "-o", out, pkg], cwd=REPO, check=True)
 procs = []
 
 # isolated: no desktop, bus or browser (CLAUDE.md, "Verifying without touching the user's machine")
@@ -105,7 +105,8 @@ magnet = seeder.stdout.readline().strip()
 port = random.randint(30000, 40000)
 start([RELAY], "relay", {"ADDR": f"127.0.0.1:{port}", "DB": f"{T}/relay.db", "CREATE_KEY": "k", "ROOMS_PER_HOUR": "1000"})
 until(lambda: socket.socket().connect_ex(("127.0.0.1", port)) == 0, 10)
-common = ["-file", magnet, "-relay", f"ws://127.0.0.1:{port}", "-room", "swarm", "-secret", "s",
+ENV["WATCHPARTY_RELAY"] = f"ws://127.0.0.1:{port}"
+common = ["-file", magnet, "-relay", "-room", "swarm", "-secret", "s",
           "-mpvFlags", "--vo=null --ao=null --msg-level=all=error"]
 nodes = {}
 pa = start([BIN, *common, "-hostname", "a", "-createKey", "k", "-cacheDir", f"{T}/ca"], "a")

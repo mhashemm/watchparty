@@ -32,7 +32,7 @@ func event(name, data string) string {
 }
 
 func relayForm() form {
-	return form{Mode: "relay", File: "/v/film.mkv", Relay: "ws://r"}
+	return form{Mode: "relay", File: "/v/film.mkv"}
 }
 
 func items(g *feedGroup) []string {
@@ -62,9 +62,9 @@ func TestStepsToGetIn(t *testing.T) {
 	if s := w.render(true, "", nil, false, at(0).Add(trailAfter)); len(s.trail) != 4 || s.trail[0] != (trailStop{"File", "now"}) {
 		t.Fatalf("trail after half a second: %+v", s.trail)
 	}
-	feed(w, 1, "your address to share is -relay ws://r -room AB -secret CD ")
+	feed(w, 1, "your address to share is -relay -room AB -secret CD ")
 	s = w.render(true, "", nil, false, at(1))
-	if s.text != "Connecting to the relay…" || s.invite != "-relay ws://r -room AB -secret CD" {
+	if s.text != "Connecting to the relay…" || s.invite != "-relay -room AB -secret CD" {
 		t.Fatalf("after the invite: %+v", s)
 	}
 	if s.trail[0].state != "done" || s.trail[1].state != "now" {
@@ -369,8 +369,8 @@ func TestHistoryWords(t *testing.T) {
 
 func TestInviteFields(t *testing.T) {
 	t.Parallel()
-	mode, f, pl, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay ws://r -room AB -secret CD -playlist")
-	if mode != "relay" || !filled || !pl || f["relay"] != "ws://r" || f["room"] != "AB" || f["secret"] != "CD" {
+	mode, f, pl, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay -room AB -secret CD -playlist")
+	if mode != "relay" || !filled || !pl || f["room"] != "AB" || f["secret"] != "CD" {
 		t.Fatalf("relay invite: %q %v %v %v", mode, f, pl, filled)
 	}
 	mode, f, pl, filled = inviteFields("-addrs 1.2.3.4:6969 -secret S")

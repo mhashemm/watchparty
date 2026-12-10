@@ -22,11 +22,11 @@ def gui_suite():
         return status(n).startswith("You're in")
 
     def gui(name, key=None, relay=RELAY_URL, **kw):
-        """A GUI of its own for one case, with its relay, mpv flags and maybe the create key
-        saved, killed when the case ends. Its name is its folder, so a case's are its own."""
-        n = launch_gui(name, **kw)
+        """A GUI of its own for one case, on its relay, with its mpv flags and maybe the create
+        key saved, killed when the case ends. Its name is its folder, so a case's are its own."""
+        n = launch_gui(name, relay=relay, **kw)
         on_end(lambda: kill_gui(n))
-        fields = {"set-relay": relay, "mpvFlags": MPVFLAGS, **({"createKey": key} if key else {})}
+        fields = {"mpvFlags": MPVFLAGS, **({"createKey": key} if key else {})}
         must(f"{n} saved its settings", save_settings(n, **fields) == "Saved.", ui(n)["settings"]["saved"])
         return n
 
@@ -77,14 +77,13 @@ def gui_suite():
             tab(H, view)
             ok(f"{view} tab shows its view", ui(H)["tab"] == view, ui(H)["tab"])
 
-    @case("[G3] Settings saves, and fills the party's relay")
+    @case("[G3] Settings saves")
     def _():
         H = launch_gui("g3")
         on_end(lambda: kill_gui(H))
-        ok("it saved", save_settings(H, **{"set-relay": RELAY_URL, "createKey": KEY, "mpvFlags": MPVFLAGS}) == "Saved.")
+        ok("it saved", save_settings(H, **{"createKey": KEY, "mpvFlags": MPVFLAGS}) == "Saved.")
         s = state(H)["settings"]
-        ok("the settings reached the store", (s["relay"], s["createKey"], s["mpvFlags"]) == (RELAY_URL, KEY, MPVFLAGS), str(s))
-        ok("the party's relay was filled in", ui(H)["form"]["relay"] == RELAY_URL)
+        ok("the settings reached the store", (s["createKey"], s["mpvFlags"]) == (KEY, MPVFLAGS), str(s))
         store = ui(H)["about"]["storePath"]
         ok("the store is where About says", store == f"{nodes[H]['home']}/config/watchparty", store)
         ok("the settings are 0600 in a 0700 folder", (os.stat(f"{store}/gui.json").st_mode & 0o777, os.stat(store).st_mode & 0o777) == (0o600, 0o700))
@@ -138,21 +137,18 @@ def gui_suite():
         fill(H, file="   ")
         click(H, "go")
         ok("a blank path asks for a video", ui(H)["error"] == "Pick a video first.", ui(H)["error"])
-        fill(H, file=MEDIA, relay="")
-        click(H, "go")
-        ok("relay mode with no relay is refused", ui(H)["error"] == "Diagnosis: enter the relay address, or paste an invite.", ui(H)["error"])
         ok("and nothing started", not ui(H)["ran"])
 
     @case("[G6] the host starts a relay party from the form and gets an invite")
     def _():
         H, G = gui("g6Host", key=KEY), gui("g6Guest")
         save_settings(G, mpv=f"{nodes[G]['home']}/slow-mpv")
-        start(H, hostname=H, relay=RELAY_URL, file=MEDIA)
+        start(H, hostname=H, file=MEDIA)
         must(f"{H} is in", joined(H), status(H))
         until(lambda: ui(H)["invite"] != "")
         invite = ui(H)["invite"]
         room, secret = invite.split("-room ", 1)[1].split()[0], invite.split("-secret ", 1)[1].split()[0]
-        ok(f"{H} shows an invite", invite == f"-relay {RELAY_URL} -room {room} -secret {secret}", invite)
+        ok(f"{H} shows an invite", invite == f"-relay -room {room} -secret {secret}", invite)
         ok(f"{H} hides the form", not ui(H)["form"]["shown"] and ui(H)["go"] == "End the party")
 
         part("[G7] Copy invite puts it on the clipboard")
@@ -174,7 +170,7 @@ def gui_suite():
         part("[G9] the guest pastes the whole invite line and joins, after mpv takes its time")
         fill(G, invite="2026/11/01 12:00:00 your address to share is " + invite)
         f = ui(G)["form"]
-        ok(f"{G} filled relay, room and secret from it", (f["relay"], f["room"], f["secret"], f["inviteFilled"]) == (RELAY_URL, room, secret, True), str(f))
+        ok(f"{G} filled room and secret from it", (f["room"], f["secret"], f["inviteFilled"]) == (room, secret, True), str(f))
         start(G, hostname=G, file=MEDIA)
         ok(f"{G} said it is opening mpv", until(lambda: status(G).startswith("Opening mpv"), BOOT), status(G))
         ok(f"{G}'s turtles hurry while it waits", ui(G)["walking"])
@@ -306,7 +302,6 @@ def gui_suite():
 
     @case("[G17c] a relay that is rate limiting, or full, says so instead of \"Lost the relay\"")
     def _():
-        G = gui("g17c")
         busy = {"status": 429}
 
         class Busy(http.server.BaseHTTPRequestHandler):
@@ -320,7 +315,8 @@ def gui_suite():
         refusing = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Busy)
         threading.Thread(target=refusing.serve_forever, daemon=True).start()
         on_end(refusing.shutdown)
-        start(G, hostname=G, file=MEDIA, relay=f"ws://127.0.0.1:{refusing.server_address[1]}", room="busy", secret="busy")
+        G = gui("g17c", relay=f"ws://127.0.0.1:{refusing.server_address[1]}")
+        start(G, hostname=G, file=MEDIA, room="busy", secret="busy")
         ok("a rate limit is named", until(lambda: status(G) == "This relay has had too many attempts from your network. Trying again; it clears within the hour.", BOOT), status(G))
         busy["status"] = 503
         ok("so is a full relay", until(lambda: status(G) == "The relay is full right now. Trying again…", BOOT), status(G))
@@ -330,7 +326,8 @@ def gui_suite():
         part("[G17f] a relay that takes the connection and never answers: mpv is ready, and it is not in yet")
         silent = socket.create_server(("127.0.0.1", 0))  # never accepts: the handshake waits
         on_end(silent.close)
-        start(G, hostname=G, file=MEDIA, relay=f"ws://127.0.0.1:{silent.getsockname()[1]}", room="silent", secret="silent")
+        G = gui("g17f", relay=f"ws://127.0.0.1:{silent.getsockname()[1]}")
+        start(G, hostname=G, file=MEDIA, room="silent", secret="silent")
         must("its mpv is ready", until(lambda: booted(G), BOOT), log(G)[-300:])
         ok("it says it is connecting", until(lambda: status(G) == "Connecting to the relay…"), status(G))
         end(G)
@@ -472,7 +469,7 @@ def gui_suite():
         go(G)
         until(lambda: status(G) == NOT_THE_SAME_FOLDER, BOOT)
         ok("with another folder, it says the folders differ", status(G) == NOT_THE_SAME_FOLDER, status(G))
-        fill(G, invite="-relay ws://example.invalid -room r -secret s")
+        fill(G, invite="-relay -room r -secret s")
         ok("an invite with no playlist unticks it", not ui(G)["form"]["playlist"])
 
     @case("[G19c] Continue: the same room again, each from where it stopped (videos are 12s), then the key holder's spot")
@@ -646,9 +643,9 @@ def gui_suite():
         G2 = launch_gui(G, tag=f"{G}2", portal=False)
         on_end(lambda: kill_gui(G2))
         f = ui(G2)["form"]
-        ok("the name, relay and Wi-Fi port are filled in", (f["hostname"], f["relay"], f["port"], f["local"]) == (G, RELAY_URL, str(gport), True), str(f))
+        ok("the name and Wi-Fi port are filled in", (f["hostname"], f["port"], f["local"]) == (G, str(gport), True), str(f))
         s = ui(G2)["settings"]
-        ok("the settings are kept", (s["mpvFlags"], s["relay"]) == (MPVFLAGS, RELAY_URL), str(s))
+        ok("the settings are kept", s["mpvFlags"] == MPVFLAGS, str(s))
         ok("the history is kept", len(ui(G2)["history"]) == count, str(len(ui(G2)["history"])))
 
         part("[G26] a party's trash can asks, then deletes only that party")

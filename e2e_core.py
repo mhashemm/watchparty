@@ -92,9 +92,9 @@ ENTRY = os.path.join(REPO, "e2e.py")
 def build(dest, gui):
     """What every phase runs, and with gui what the gui and upnp phases add: one go build
     for the cgo-free binaries, so their packages compile in parallel and once, and the GUI
-    beside it."""
+    beside it. -tags e2e lets WATCHPARTY_RELAY point a node at the case's relay."""
     pkgs = [".", "./relay", "./party/fakeseed"] + (["./gui/fakeportal"] if gui else [])
-    builds = [subprocess.Popen(["go", "build", "-o", dest + "/"] + pkgs, cwd=REPO)]
+    builds = [subprocess.Popen(["go", "build", "-tags", "e2e", "-o", dest + "/"] + pkgs, cwd=REPO)]
     if gui:
         builds.append(gui_build(dest + "/watchparty-gui"))
     if any(p.wait() for p in builds):
@@ -459,13 +459,14 @@ def kill_mpv_for(sock):
 
 
 def launch(name, addrs=None, room=None, secret=None, tag=None, relay=None, create_key=None, media=None, evict="1ms", local=True, mpv=None, mpvflags="", port=None, playlist=False, cache=None):
-    """Start a node. room!=None selects relay mode; addrs is the p2p bootstrap. evict is
-    -evictAfter, short by default so the strike cases need no 5-minute wait."""
+    """Start a node. room!=None selects relay mode, through relay (WATCHPARTY_RELAY); addrs is
+    the p2p bootstrap. evict is -evictAfter, short by default so the strike cases need no
+    5-minute wait."""
     key = tag or name
     path = f"{RUN}/{key}.log"
     cmd = [BIN, "-file", media or MEDIA, "-hostname", name, "-mpvFlags", f"{MPVFLAGS} {mpvflags}"] + (["-mpv", mpv] if mpv else []) + (["-playlist"] if playlist else []) + (["-cacheDir", cache] if cache else [])
     if room is not None:
-        cmd += ["-relay", relay or RELAY_URL, "-room", room, "-secret", secret or SECRET]
+        cmd += ["-relay", "-room", room, "-secret", secret or SECRET]
         if create_key is None:
             create_key = "" if room in hosted else CREATE_KEY
         hosted.add(room)
@@ -478,7 +479,7 @@ def launch(name, addrs=None, room=None, secret=None, tag=None, relay=None, creat
             cmd += ["-evictAfter", evict]
         if addrs:
             cmd += ["-addrs", addrs]
-    p = subprocess.Popen(cmd, stdout=open(path, "wb"), stderr=subprocess.STDOUT)
+    p = subprocess.Popen(cmd, env={**os.environ, "WATCHPARTY_RELAY": relay or RELAY_URL}, stdout=open(path, "wb"), stderr=subprocess.STDOUT)
     nodes[key] = {"proc": p, "log": path, "sock": None, "addr": None, "port": None if room is not None else port or PORTS[name]}
     return key
 
@@ -737,10 +738,10 @@ def children(pid):
     return out
 
 
-def launch_gui(name, tag=None, exe=None, portal=True, display=None):
+def launch_gui(name, tag=None, exe=None, portal=True, display=None, relay=None):
     """A real GUI in its own HOME, XDG folders and TMPDIR, with a PATH of only mpv and an
     xdg-open that fails, its window on the phase's Xvfb (or display, one of the case's own
-    for xdotool), driven through its e2e control socket. Every GUI talks to the private bus,
+    for xdotool), its relay parties on relay (RELAY_URL), driven through its e2e control socket. Every GUI talks to the private bus,
     never the desktop's: godbus finds /run/user/<uid>/bus on its own and would open a real
     file chooser."""
     home, key = f"{RUN}/{name}", tag or name
@@ -757,6 +758,7 @@ def launch_gui(name, tag=None, exe=None, portal=True, display=None):
         pass
     env = {"HOME": home, "PATH": f"{home}/bin", "TMPDIR": f"{home}/tmp", "XDG_CONFIG_HOME": f"{home}/config",
            "XDG_DATA_HOME": f"{home}/data", "XDG_DATA_DIRS": f"{home}/data", "DISPLAY": display or DISPLAY, "WATCHPARTY_E2E": ctl,
+           "WATCHPARTY_RELAY": relay or RELAY_URL,
            "DBUS_SESSION_BUS_ADDRESS": BUS if portal else f"unix:path={home}/no-bus"}
     path = f"{RUN}/{key}.log"
     # its own process group, so cleanup takes its mpv and any GUI it restarts into

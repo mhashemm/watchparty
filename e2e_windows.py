@@ -66,9 +66,9 @@ def need(tool):
 
 
 def build(out, pkg, ldflags=""):
-    """A binary into the run directory; the GUI with its e2e control socket."""
-    tags = ["-tags", "e2e"] if pkg == "./gui" else []
-    subprocess.run(["go", "build", *tags, "-ldflags", ldflags, "-o", os.path.join(RUN, out), pkg], cwd=REPO, check=True)
+    """A binary into the run directory, built -tags e2e: the GUI with its e2e control socket,
+    and the GUI and CLI reaching the relay at WATCHPARTY_RELAY."""
+    subprocess.run(["go", "build", "-tags", "e2e", "-ldflags", ldflags, "-o", os.path.join(RUN, out), pkg], cwd=REPO, check=True)
     return os.path.join(RUN, out)
 
 
@@ -184,7 +184,7 @@ def launch(name, *flags, mpv=None):
     path = os.path.join(RUN, name + ".log")
     cmd = [BIN, "-file", MEDIA, "-hostname", name, "-mpvFlags", MPVFLAGS] + list(flags) + (["-mpv", mpv] if mpv else [])
     # its own process group, so Ctrl-Break reaches it and not this script
-    p = subprocess.Popen(cmd, stdout=open(path, "wb"), stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    p = subprocess.Popen(cmd, env=environ(WATCHPARTY_RELAY=RELAY_URL), stdout=open(path, "wb"), stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     nodes[name] = {"proc": p, "log": path, "pipe": None}
     return name
 
@@ -214,7 +214,7 @@ def environ(**over):
 
 def gui_env(home):
     return environ(APPDATA=os.path.join(home, "appdata"), LOCALAPPDATA=os.path.join(home, "local"),
-                   TMP=os.path.join(home, "tmp"), TEMP=os.path.join(home, "tmp"), WATCHPARTY_E2E=os.path.join(home, "control"))
+                   TMP=os.path.join(home, "tmp"), TEMP=os.path.join(home, "tmp"), WATCHPARTY_E2E=os.path.join(home, "control"), WATCHPARTY_RELAY=RELAY_URL)
 
 
 def launch_gui(name, exe=None):
@@ -359,7 +359,7 @@ def cli_suite():
                              stdout=open(os.path.join(RUN, "relay.log"), "wb"), stderr=subprocess.STDOUT)
     others_procs.append(relay)
     for n in (A, B, C):
-        launch(n, "-relay", RELAY_URL, "-room", "winroom", "-secret", "winsecret", *(["-createKey", "k"] if n == A else []))
+        launch(n, "-relay", "-room", "winroom", "-secret", "winsecret", *(["-createKey", "k"] if n == A else []))
     until(lambda: all(booted(n) for n in (A, B, C)), BOOT)
     for n in (A, B, C):
         resolve(n)
@@ -427,7 +427,7 @@ def cli_suite():
     if not os.path.exists(com):
         print(f"  SKIP  no mpv.com next to {shutil.which('mpv')}")
     else:
-        M = launch("winCom", "-relay", RELAY_URL, "-room", "comroom", "-secret", "winsecret", "-createKey", "k", mpv=com)
+        M = launch("winCom", "-relay", "-room", "comroom", "-secret", "winsecret", "-createKey", "k", mpv=com)
         until(lambda: booted(M), BOOT)
         resolve(M)
         ok("its child is mpv.exe", bool(nodes[M]["pipe"]))
@@ -460,7 +460,7 @@ def gui_suite():
     print("\n[W10] a relay party from the window: mpv starts under the windowsgui parent")
     for n in (H, G):
         must(f"{n} saved its settings", save_settings(n, mpvFlags=MPVFLAGS, **({"createKey": "k"} if n == H else {})) == "Saved.", ui(n)["settings"]["saved"])
-    fill(H, hostname=H, file=MEDIA, relay=RELAY_URL)
+    fill(H, hostname=H, file=MEDIA)
     go(H)
     must(f"{H} is in", until(lambda: status(H).startswith("You're in"), BOOT), status(H))
     nodes[H]["pipe"] = mpv_pipe(nodes[H]["proc"].pid)

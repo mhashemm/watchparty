@@ -149,7 +149,6 @@ func (s scene) view(th *theme) *view {
 	}
 	t := v.party
 	t.hostname.SetText(s.settings.Hostname)
-	t.relay.SetText(s.settings.Relay)
 	t.port.SetText(s.settings.Port)
 	t.local.Value = s.settings.Local
 	if s.ran {
@@ -193,16 +192,16 @@ func recorded(w *watch, s int, msgs ...string) []string {
 
 const (
 	video  = "/home/you/Videos/Big Buck Bunny.mkv"
-	invite = "-relay wss://relay.example.com -room K7Q2M9 -secret 4XJ8T2PLW3"
+	invite = "-relay -room K7Q2M9 -secret 4XJ8T2PLW3"
 )
 
 var (
-	savedSettings = settings{Hostname: "Mo", Relay: "wss://relay.example.com", Local: true}
-	withKey       = settings{Hostname: "Mo", Relay: "wss://relay.example.com", Local: true, CreateKey: "k3y", PPort: "7000", MpvFlags: "--fullscreen", MpvPicker: "corner"}
+	savedSettings = settings{Hostname: "Mo", Local: true}
+	withKey       = settings{Hostname: "Mo", Local: true, CreateKey: "k3y", PPort: "7000", MpvFlags: "--fullscreen", MpvPicker: "corner"}
 )
 
 func scenes() map[string]scene {
-	relay := form{Mode: "relay", File: video, Relay: savedSettings.Relay, Hostname: "Mo"}
+	relay := form{Mode: "relay", File: video, Hostname: "Mo"}
 	in := func(w *watch) []string {
 		return recorded(w, 0,
 			`checking 1 of 1: "Big Buck Bunny.mkv"`,
@@ -230,11 +229,11 @@ func scenes() map[string]scene {
 	}
 	day := func(h, m int) time.Time { return t0.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
 	parties := []session{
-		{Started: day(-50, 0), Ended: day(-48, 30), File: "/home/you/Videos/Trip/01 Arrival.mkv", Playlist: true, Mode: "relay", Relay: savedSettings.Relay, Room: "B3XQ7", Secret: "Q8WE2", Finished: true, People: []string{},
+		{Started: day(-50, 0), Ended: day(-48, 30), File: "/home/you/Videos/Trip/01 Arrival.mkv", Playlist: true, Mode: "relay", Room: "B3XQ7", Secret: "Q8WE2", Finished: true, People: []string{},
 			Videos: []played{{Name: "01 Arrival.mkv", Started: day(-50, 0), Ended: day(-49, 20)}, {Name: "02 The Market.mkv", Started: day(-49, 20), Ended: day(-48, 50)}, {Name: "03 Home.mkv", Started: day(-48, 50), Ended: day(-48, 30)}}},
 		{Started: day(-26, 0), Ended: day(-25, 10), File: "/home/you/Videos/Sintel.mkv", Mode: "direct", Addrs: "192.168.1.5:6969", Secret: "ZP4M1", People: []string{"Sam"},
 			Videos: []played{{Name: "Sintel.mkv", Started: day(-26, 0), Ended: day(-25, 10)}}},
-		{Started: day(-2, 0), Ended: day(-1, 0), File: video, Mode: "relay", Relay: savedSettings.Relay, Room: "K7Q2M9", Secret: "4XJ8T2PLW3", People: []string{"Ana", "Sam"},
+		{Started: day(-2, 0), Ended: day(-1, 0), File: video, Mode: "relay", Room: "K7Q2M9", Secret: "4XJ8T2PLW3", People: []string{"Ana", "Sam"},
 			Videos: []played{{Name: "Big Buck Bunny.mkv", Started: day(-2, 0), Ended: day(-1, 0)}}},
 	}
 	m := map[string]scene{

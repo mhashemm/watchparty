@@ -254,9 +254,6 @@ func (v *view) resume(p session) {
 		return
 	}
 	t.mode.Value = "relay"
-	if p.Relay != "" {
-		t.relay.SetText(p.Relay)
-	}
 	t.room.SetText(p.Room)
 	t.secret.SetText(p.Secret)
 	if v.app == nil {

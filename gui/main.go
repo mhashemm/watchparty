@@ -32,7 +32,6 @@ type form struct {
 	Mode      string `json:"mode"`
 	File      string `json:"file"`
 	Hostname  string `json:"hostname"`
-	Relay     string `json:"relay"`
 	Room      string `json:"room"`
 	Secret    string `json:"secret"`
 	CreateKey string `json:"createKey"`
@@ -74,13 +73,10 @@ func (f form) config() (party.Config, error) {
 	cfg.Playlist = f.Playlist
 	cfg.CacheDir = strings.TrimSpace(f.CacheDir)
 	if f.Mode == "relay" {
-		cfg.Relay = strings.TrimSpace(f.Relay)
+		cfg.Relay = party.RelayAddress()
 		cfg.Room = strings.TrimSpace(f.Room)
 		cfg.Secret = strings.TrimSpace(f.Secret)
 		cfg.CreateKey = strings.TrimSpace(f.CreateKey)
-		if cfg.Relay == "" {
-			return cfg, errors.New("enter the relay address, or paste an invite")
-		}
 		return cfg, err
 	}
 	cfg.Local = f.Local
@@ -279,7 +275,7 @@ func (g *gui) saveSettings(in settings) error {
 	}
 	g.store.mu.Lock()
 	s := &g.store.Settings
-	s.Relay, s.Mpv, s.MpvFlags = strings.TrimSpace(in.Relay), strings.TrimSpace(in.Mpv), strings.TrimSpace(in.MpvFlags)
+	s.Mpv, s.MpvFlags = strings.TrimSpace(in.Mpv), strings.TrimSpace(in.MpvFlags)
 	s.CreateKey, s.PPort = strings.TrimSpace(in.CreateKey), strings.TrimSpace(in.PPort)
 	s.CacheDir = strings.TrimSpace(in.CacheDir)
 	s.MpvPicker = in.MpvPicker

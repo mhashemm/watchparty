@@ -61,11 +61,11 @@ Over the internet, without `-local`, the program opens a port on your router thr
 UPnP. Your router has to support UPnP for this to work, and your connection needs a
 public address: behind carrier NAT, common on mobile routers, it warns you to use a relay.
 
-Through a relay, which works behind any NAT:
+Through the relay, which works behind any NAT:
 
 ```sh
-watchparty -relay wss://relay.example.com -file video.mkv                         # prints -room … -secret …
-watchparty -relay wss://relay.example.com -room ROOM -secret SECRET -file video.mkv
+watchparty -relay -file video.mkv                         # prints -relay -room … -secret …
+watchparty -relay -room ROOM -secret SECRET -file video.mkv
 ```
 
 `watchparty -h` explains each feature and lists every flag. `-mpvFlags` passes extra options to mpv. `-update`
@@ -101,7 +101,9 @@ A joiner whose file differs from the party's is refused. Files are compared by a
 fingerprint of their contents, so a renamed copy still matches. A different encode
 or cut does not.
 
-## Running a relay
+## Running the relay
+
+The apps reach the relay at `wss://wp-relay.mohamedhashem.me`, built into them (`party.RelayURL`).
 
 ```sh
 docker build -f relay/Dockerfile -t watchparty-relay .

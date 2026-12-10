@@ -36,6 +36,8 @@ import (
 const (
 	DefaultPort       = 6969
 	DefaultEvictAfter = 5 * time.Minute
+	// RelayURL is the relay every relay party goes through, built into the binaries
+	RelayURL = "wss://wp-relay.mohamedhashem.me"
 
 	sampleSize  = 1 << 20
 	sampleCount = 8
@@ -219,7 +221,7 @@ func joinRelay(c context.Context, stop context.CancelCauseFunc, cfg *Config, inc
 	var wg sync.WaitGroup
 	wg.Go(func() { conn.Connect(c, stop) })
 	wg.Go(func() { conn.Broadcast(c, outgoing) })
-	log.Printf("your address to share is -relay %s -room %s -secret %s%s\n", conn.addr, cfg.Room, cfg.Secret, cfg.playlistFlag())
+	log.Printf("your address to share is -relay -room %s -secret %s%s\n", cfg.Room, cfg.Secret, cfg.playlistFlag())
 	return wg.Wait
 }
 
