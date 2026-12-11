@@ -112,9 +112,26 @@ func openStore(path string) *store {
 	var history []session
 	if b, err := os.ReadFile(s.historyPath); err == nil && json.Unmarshal(b, &history) == nil {
 		s.History = history
+		if migrateRelay(s.History) {
+			s.saveHistory()
+		}
 	}
 	s.trimHistory()
 	return s
+}
+
+// migrateRelay rewrites a history from before the relay was built in, and says whether it
+// did: an invite's "-relay <address>" becomes "-relay", and the save that follows drops each
+// party's "relay". Every party is taken to be from the built-in relay. Remove it once those
+// histories are gone.
+func migrateRelay(history []session) (changed bool) {
+	for i, sess := range history {
+		f := strings.Fields(sess.Invite)
+		if j := slices.Index(f, "-relay"); j >= 0 && j+1 < len(f) && !strings.HasPrefix(f[j+1], "-") {
+			history[i].Invite, changed = strings.Join(slices.Delete(f, j+1, j+2), " "), true
+		}
+	}
+	return changed
 }
 
 func (s *store) trimHistory() {

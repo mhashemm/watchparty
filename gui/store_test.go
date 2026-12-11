@@ -184,6 +184,31 @@ func TestTheThemeOutlivesSaveAndARestart(t *testing.T) {
 	}
 }
 
+// A history from before the relay was built in: its invites lose the address, the file its
+// "relay", and Continue still has the room and secret.
+func TestStoreMigratesARelayAddress(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old := `[{"started":"2026-12-01T20:00:00Z","file":"/m/a.mkv","mode":"relay","relay":"wss://r.example","room":"R","secret":"S",` +
+		`"invite":"-relay wss://r.example -room R -secret S -playlist","people":[]},` +
+		`{"started":"2026-12-02T20:00:00Z","file":"/m/b.mkv","mode":"direct","secret":"P","invite":"-addrs 1.2.3.4:6969 -secret P","people":[]}]`
+	if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := openStore(filepath.Join(dir, "gui.json"))
+	h := s.History
+	if len(h) != 2 || h[0].Invite != "-relay -room R -secret S -playlist" || h[0].Room != "R" || h[0].Secret != "S" || h[1].Invite != "-addrs 1.2.3.4:6969 -secret P" {
+		t.Fatalf("history after the migration: %+v", h)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "history.json"))
+	if err != nil || strings.Contains(string(b), "r.example") {
+		t.Fatalf("the file still names the relay: %s, %v", b, err)
+	}
+	if again := openStore(filepath.Join(dir, "gui.json")).History; !slices.EqualFunc(again, h, func(a, b session) bool { return a.Invite == b.Invite }) {
+		t.Fatalf("a second open changed it again: %+v", again)
+	}
+}
+
 func TestStoreOpensABrokenHistoryEmpty(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
