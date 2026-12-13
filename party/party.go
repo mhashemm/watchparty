@@ -53,7 +53,6 @@ type Config struct {
 	Relay      string
 	Room       string
 	Secret     string
-	CreateKey  string
 	Local      bool
 	Port       int
 	PublicPort int
@@ -198,25 +197,21 @@ func openSwarm(c context.Context, target, cache string, playing *atomic.Pointer[
 // joinRelay connects to the relay in the background, creating a room when cfg has none. gone
 // waits, once c is done, until the connection has said goodbye.
 func joinRelay(c context.Context, stop context.CancelCauseFunc, cfg *Config, incoming chan mpv.IncomingMessage, outgoing chan []byte, file, video string) (gone func()) {
-	creating := cfg.Room == ""
-	if creating {
+	if cfg.Room == "" {
 		cfg.Room = rand.Text()
 	}
 	conn := &relayConn{
-		addr:      strings.TrimSpace(cfg.Relay),
-		room:      cfg.Room,
-		secret:    cfg.Secret,
-		createKey: cfg.CreateKey,
-		creating:  creating,
-		hostname:  cfg.Hostname,
-		id:        rand.Text(),
-		session:   rand.Text(),
-		file:      file,
-		video:     video,
-		incoming:  incoming,
-		retry:     minBackoff,
-		wait:      notOpenFor,
-		up:        make(chan struct{}, 1),
+		addr:     strings.TrimSpace(cfg.Relay),
+		room:     cfg.Room,
+		secret:   cfg.Secret,
+		hostname: cfg.Hostname,
+		id:       rand.Text(),
+		session:  rand.Text(),
+		file:     file,
+		video:    video,
+		incoming: incoming,
+		retry:    minBackoff,
+		up:       make(chan struct{}, 1),
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { conn.Connect(c, stop) })

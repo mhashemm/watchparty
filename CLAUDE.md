@@ -22,7 +22,7 @@ make -j test                               # unit tests (-race) and e2e.py toget
 go test -race -short -count=30 -cpu=1,4,16 ./...  # stress a changed test; -short skips seed sweeps
 go mod tidy                                # run it yourself; CI only does go mod download
 make e2e E2E="--mode gui"                  # e2e.py in docker; python e2e_windows.py on Windows
-CREATE_KEY=k ./relay                       # :8080; a -tags e2e build reaches it with WATCHPARTY_RELAY=ws://host:8080
+./relay                                    # :8080; a -tags e2e build reaches it with WATCHPARTY_RELAY=ws://host:8080
 ```
 
 CI: `pr.yml` builds; unit, a new `SIM_SEED`, a `-short` stress; a job per e2e phase under `--jitter`; Windows.
@@ -58,8 +58,8 @@ or no party:** a joiner whose fingerprint differs is refused with 409. `-playlis
   | party | `your address to share is <invite>` | GUI invite box and status (a relay party is in once connected), `gui/store.go` (real room and secret), e2e |
   | party | `checking <i> of <n>: <file name as JSON>`, `asking the router for a port`, `mpv is up, loading the video`, `init done`, `unreachable address: …`, `torrent: finding peers`, `torrent: found …`, `torrent: <n> peers, <speed>` (`1 peer`) | GUI status, e2e |
   | party | `file fingerprint: <hex>`; `stopped at: <seconds>[ in <file name as JSON>]` or `finished: …` once mpv exits | e2e; `gui/store.go` (where Continue starts) |
-  | party/ws.go | `relay: connected`, `relay: dial: …` (`… is not open yet …` inside it, or `429 `/`503 ` at its start), `relay: disconnected` | GUI "You're in", reconnecting, "waiting for the host" and a busy relay, e2e |
-  | party (`Run`'s error, not a line) | `rejected by relay`, plus `not the same file`, `did not open` or `-createKey` | GUI diagnosis |
+  | party/ws.go | `relay: connected`, `relay: dial: …` (`429 `/`503 ` at its start), `relay: disconnected` | GUI "You're in", reconnecting, "waiting for the host" and a busy relay, e2e |
+  | party (`Run`'s error, not a line) | `rejected by relay`, plus `not the same file` | GUI diagnosis |
   | mpv | `do: sent request: {"command":["show-text",<text>,…` | GUI feed (it moves `from A to B, by X`, `…: video changed` and `synced by X` to the file they're about), `gui/store.go`, e2e `osd()` |
   | mpv | `Watch: broadcasted event: <raw mpv JSON, with `stamp`, `paused`, `at` and in a playlist `entry`>` | GUI feed (your own pause/resume), e2e |
   | mpv | `now playing: <file name as JSON>`; `buffering: <n>%`, `buffering: done`, `buffered ahead: <n>[ for <member>]`, `member joined\|here\|left: <member>` (`{"id","name"}`) | GUI feed, status and members, `gui/store.go` (the first and member), e2e |

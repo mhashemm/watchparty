@@ -130,7 +130,7 @@ The look was matched to the old page row by row; these traps look like simplific
 ## Saved settings and history (`store.go`)
 
 - **Two files in `os.UserConfigDir()/watchparty/`,** `gui.json` and `history.json`, written
-  atomically, 0600 in a 0700 directory: they hold the create key and room secrets. Saving needs
+  atomically, 0600 in a 0700 directory: they hold room secrets. Saving needs
   `store.mu`; lock order is always `g.mu` → `store.mu`.
 - **Settings:** name, and `local`/`port` from the last peer-to-peer party, are remembered automatically,
   the rest by the Settings tab's button. The window's size is `gui.json`'s `window`, saved as it

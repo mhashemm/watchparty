@@ -103,13 +103,13 @@ procs.append(seeder)
 assert seeder.stdout  # stdout=PIPE
 magnet = seeder.stdout.readline().strip()
 port = random.randint(30000, 40000)
-start([RELAY], "relay", {"ADDR": f"127.0.0.1:{port}", "DB": f"{T}/relay.db", "CREATE_KEY": "k", "ROOMS_PER_HOUR": "1000"})
+start([RELAY], "relay", {"ADDR": f"127.0.0.1:{port}", "DB": f"{T}/relay.db", "ROOMS_PER_HOUR": "1000"})
 until(lambda: socket.socket().connect_ex(("127.0.0.1", port)) == 0, 10)
 ENV["WATCHPARTY_RELAY"] = f"ws://127.0.0.1:{port}"
 common = ["-file", magnet, "-relay", "-room", "swarm", "-secret", "s",
           "-mpvFlags", "--vo=null --ao=null --msg-level=all=error"]
 nodes = {}
-pa = start([BIN, *common, "-hostname", "a", "-createKey", "k", "-cacheDir", f"{T}/ca"], "a")
+pa = start([BIN, *common, "-hostname", "a", "-cacheDir", f"{T}/ca"], "a")
 until(lambda: "relay: connected" in log("a") and child_sock(pa.pid), 120)
 nodes["a"] = child_sock(pa.pid)
 pb = start([BIN, *common, "-hostname", "b", "-cacheDir", f"{T}/cb"], "b")

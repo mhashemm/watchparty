@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -19,7 +18,7 @@ import (
 	"github.com/mhashemm/watchparty/relay/wire"
 )
 
-// newRelay is keyed with "k" and remembers rooms in memory, as main requires.
+// newRelay remembers rooms in memory, as main requires.
 func newRelay(t *testing.T, perHour, maxRooms int, maxConns int64) *relay {
 	t.Helper()
 	rm, err := openRemembered(":memory:")
@@ -28,18 +27,14 @@ func newRelay(t *testing.T, perHour, maxRooms int, maxConns int64) *relay {
 	}
 	t.Cleanup(func() { rm.db.Close() })
 	return &relay{
-		createKey:  []byte("k"),
 		remembered: rm,
 		rooms:      map[string]*room{},
 		limiter:    newLimiter(),
 		perHour:    perHour,
 		maxRooms:   maxRooms,
 		maxConns:   maxConns,
-		maxWaiting: 20,
-		opening:    map[string]*opening{},
 		ping:       pingInterval,
 		timeout:    writeTimeout,
-		waitFor:    waitForKeyHolder,
 		grace:      leaveGrace,
 	}
 }
@@ -79,14 +74,14 @@ func asNode(hostname string) string {
 	return hostname
 }
 
-func join(t *testing.T, url, roomName, secret, hostname string, createKey ...string) (*websocket.Conn, int) {
+func join(t *testing.T, url, roomName, secret, hostname string) (*websocket.Conn, int) {
 	t.Helper()
 	v, _ := relays.Load(url)
 	r := v.(*relay)
 	before := members(r, roomName)
 	conn, res, err := websocket.Dial(context.Background(),
 		url+wire.Path+"?room="+roomName+"&hostname="+asNode(hostname),
-		&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {secret}, wire.CreateKeyHeader: createKey}})
+		&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {secret}}})
 	if err != nil {
 		if res != nil {
 			return nil, res.StatusCode
@@ -177,7 +172,7 @@ func recvEvent(t *testing.T, conn *websocket.Conn, timeout time.Duration) (wire.
 func TestBroadcastReachesEveryoneButTheSender(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 10, 10, 10))
-	a, _ := join(t, url, "room", "s3cret", "a", "k")
+	a, _ := join(t, url, "room", "s3cret", "a")
 	b, _ := join(t, url, "room", "s3cret", "b")
 	c, _ := join(t, url, "room", "s3cret", "c")
 
@@ -207,7 +202,7 @@ func TestBroadcastReachesEveryoneButTheSender(t *testing.T) {
 func TestJoinerLearnsWhoIsAlreadyThere(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 10, 10, 10))
-	a, _ := join(t, url, "room", "s", "a", "k")
+	a, _ := join(t, url, "room", "s", "a")
 	join(t, url, "room", "s", "b")
 	c, _ := join(t, url, "room", "s", "c")
 
@@ -230,7 +225,7 @@ func TestReconnectReplacesStaleMember(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
 	url := serve(t, r)
-	a, _ := join(t, url, "room", "s", "a", "k")
+	a, _ := join(t, url, "room", "s", "a")
 	stale, _ := join(t, url, "room", "s", "b&session=x")
 	fresh, _ := join(t, url, "room", "s", "b&session=x")
 
@@ -262,7 +257,7 @@ func TestAMemberBackWithinTheGraceWasNeverGone(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
 	url := serve(t, r)
-	a, _ := join(t, url, "room", "s", "a", "k")
+	a, _ := join(t, url, "room", "s", "a")
 	b, _ := join(t, url, "room", "s", "b&session=x")
 	b.CloseNow()
 	eventually(t, "the drop never reached the relay", func() bool { return r.conns.Load() == 1 })
@@ -293,7 +288,7 @@ func TestAMemberNotBackOrSayingGoodbyeLeft(t *testing.T) {
 			r := newRelay(t, 10, 10, 10)
 			r.grace = tc.grace
 			url := serve(t, r)
-			a, _ := join(t, url, "room", "s", "a", "k")
+			a, _ := join(t, url, "room", "s", "a")
 			b, _ := join(t, url, "room", "s", "b&session=x&id=b1")
 			tc.end(b)
 			c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -322,7 +317,7 @@ func TestARoomClosingForgetsWhoIsAway(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
 	url := serve(t, r)
-	a, _ := join(t, url, "room", "s", "a", "k")
+	a, _ := join(t, url, "room", "s", "a")
 	b, _ := join(t, url, "room", "s", "b&session=x")
 	b.CloseNow()
 	eventually(t, "the drop never reached the relay", func() bool { return r.conns.Load() == 1 })
@@ -402,7 +397,7 @@ func TestJoinNoticesGoToTheRoomAddSaw(t *testing.T) {
 func TestAddToAReapedRoomFails(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	rm, _, _, _, err := r.admit("room", []byte("s"), []byte("k"), "f", "", "ip", nil)
+	rm, _, _, err := r.admit("room", []byte("s"), "f", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,18 +411,18 @@ func TestAddToAReapedRoomFails(t *testing.T) {
 }
 
 // A joiner's handler can be slow between admit and add, long enough for its room to close
-// and a key holder to open a newer one of that name. The joiner was checked against the
-// old room's secret and file, so it must not join the newer one, nor reap it while its
-// key holder isn't in yet (the held members it frees would never be sent to join).
+// and someone to open a newer one of that name. The joiner was checked against the old
+// room's secret and file, so it must not join the newer one, nor reap it while its opener
+// isn't in yet.
 func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	old, _, _, _, err := r.admit("room", []byte("old secret"), []byte("k"), "f", "", "ip", nil)
+	old, _, _, err := r.admit("room", []byte("old secret"), "f", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.leave("room", old, nil, true)
-	newer, _, _, _, err := r.admit("room", []byte("new secret"), []byte("k"), "other", "", "ip", nil)
+	newer, _, _, err := r.admit("room", []byte("new secret"), "other", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,46 +432,17 @@ func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 	}
 	r.leave("room", old, late, false)
 	if r.rooms["room"] != newer {
-		t.Fatal("a late leave from the old room reaped the newer one before its key holder was in")
+		t.Fatal("a late leave from the old room reaped the newer one before its opener was in")
 	}
 	if _, ok := r.add("room", newer, &member{hostname: "a", session: "y", ch: make(chan []byte, sendBuffer)}); !ok {
-		t.Fatal("the key holder couldn't join the room it opened")
-	}
-}
-
-// A held member is sent to join only once the key holder is in the room. Sent when the
-// room was created, it could be added first and say joined to an empty room, and the key
-// holder never answered it.
-func TestHeldMembersJoinAfterTheOpener(t *testing.T) {
-	t.Parallel()
-	r := newRelay(t, 100, 100, 100)
-	old := &known{secret: sha256.Sum256([]byte("s")), file: "f"}
-	_, _, open, _, err := r.admit("room", []byte("s"), nil, "f", "", "ip", old)
-	if err != nil || open == nil {
-		t.Fatalf("got %v, want to be held", err)
-	}
-	rm, created, _, _, err := r.admit("room", []byte("s"), []byte("k"), "f", "", "ip", nil)
-	if !created || err != nil {
-		t.Fatalf("the key holder got %v, want the room created", err)
-	}
-	select {
-	case <-open:
-		t.Fatal("the held member was sent to join before the key holder was in the room")
-	default:
-	}
-	r.add("room", rm, &member{hostname: "a", ch: make(chan []byte, sendBuffer)})
-	r.opened("room")
-	select {
-	case <-open:
-	default:
-		t.Fatal("the held member was never sent to join")
+		t.Fatal("the opener couldn't join the room it opened")
 	}
 }
 
 func TestWrongSecretIsRejected(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 100, 10, 10))
-	join(t, url, "room", "right", "a", "k")
+	join(t, url, "room", "right", "a")
 
 	if _, code := join(t, url, "room", "wrong", "b"); code != http.StatusForbidden {
 		t.Fatalf("wrong secret got %d, want 403", code)
@@ -491,7 +457,7 @@ func TestWrongSecretIsRejected(t *testing.T) {
 func TestDifferentFileIsRejected(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 100, 10, 10))
-	join(t, url, "room", "s", "a&file=abc", "k")
+	join(t, url, "room", "s", "a&file=abc")
 
 	if _, code := join(t, url, "room", "s", "b&file=xyz"); code != http.StatusConflict {
 		t.Fatalf("a different file got %d, want 409", code)
@@ -511,11 +477,11 @@ func TestOnlyRoomCreationIsRateLimited(t *testing.T) {
 	url := serve(t, newRelay(t, 2, 100, 100))
 
 	for i := range 2 {
-		if _, code := join(t, url, "room"+strconv.Itoa(i), "s", "a", "k"); code != http.StatusSwitchingProtocols {
+		if _, code := join(t, url, "room"+strconv.Itoa(i), "s", "a"); code != http.StatusSwitchingProtocols {
 			t.Fatalf("room %d got %d, want an upgrade", i, code)
 		}
 	}
-	if _, code := join(t, url, "room2", "s", "a", "k"); code != http.StatusTooManyRequests {
+	if _, code := join(t, url, "room2", "s", "a"); code != http.StatusTooManyRequests {
 		t.Fatalf("third new room got %d, want 429", code)
 	}
 	for i := range 2 {
@@ -528,7 +494,7 @@ func TestOnlyRoomCreationIsRateLimited(t *testing.T) {
 func TestSecretGrindingIsRateLimited(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 3, 100, 100))
-	join(t, url, "room", "right", "a", "k")
+	join(t, url, "room", "right", "a")
 
 	codes := map[int]int{}
 	for range 10 {
@@ -540,45 +506,18 @@ func TestSecretGrindingIsRateLimited(t *testing.T) {
 	}
 }
 
-// Only the key holder opens rooms; everyone else joins with the room secret alone.
-// A keyless join before the room exists is a member early for the party, so it
-// must not cost quota, but a wrong key is a guess and must.
-func TestCreateKey(t *testing.T) {
-	t.Parallel()
-	r := newRelay(t, 2, 100, 100)
-	url := serve(t, r)
-
-	for range 5 {
-		if _, code := join(t, url, "room", "s", "b"); code != http.StatusUnauthorized {
-			t.Fatalf("keyless create got %d, want 401", code)
-		}
-	}
-	if _, code := join(t, url, "room", "s", "a", "wrong"); code != http.StatusForbidden {
-		t.Fatalf("wrong key got %d, want 403", code)
-	}
-	if _, code := join(t, url, "room", "s", "a", "k"); code != http.StatusSwitchingProtocols {
-		t.Fatalf("right key got %d after keyless retries, want an upgrade", code)
-	}
-	if _, code := join(t, url, "room", "s", "b"); code != http.StatusSwitchingProtocols {
-		t.Fatalf("keyless join of an open room got %d, want an upgrade", code)
-	}
-	if _, code := join(t, url, "other", "s", "a", "k"); code != http.StatusTooManyRequests {
-		t.Fatalf("third create got %d, want 429: the wrong key must have cost quota", code)
-	}
-}
-
 func TestMaxRoomsAndMaxConns(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 100, 1, 100)
 	url := serve(t, r)
-	join(t, url, "first", "s", "a", "k")
-	if _, code := join(t, url, "second", "s", "b", "k"); code != http.StatusServiceUnavailable {
+	join(t, url, "first", "s", "a")
+	if _, code := join(t, url, "second", "s", "b"); code != http.StatusServiceUnavailable {
 		t.Fatalf("second room got %d, want 503", code)
 	}
 
 	r2 := newRelay(t, 100, 100, 2)
 	url2 := serve(t, r2)
-	join(t, url2, "room", "s", "a", "k")
+	join(t, url2, "room", "s", "a")
 	join(t, url2, "room", "s", "b")
 	if _, code := join(t, url2, "room", "s", "c"); code != http.StatusServiceUnavailable {
 		t.Fatalf("third conn got %d, want 503", code)
@@ -646,7 +585,7 @@ func TestMemberThatStopsAnsweringPingsIsRemoved(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
 	r.ping, r.timeout = 50*time.Millisecond, 50*time.Millisecond
-	join(t, serve(t, r), "deaf", "s", "a", "k")
+	join(t, serve(t, r), "deaf", "s", "a")
 
 	eventually(t, "a member that never answers a ping still holds its room", func() bool {
 		r.mu.Lock()
@@ -676,7 +615,7 @@ func TestCleanStripsControlChars(t *testing.T) {
 func TestHostnameIsSanitizedInNotices(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 10, 10, 10))
-	a, _ := join(t, url, "room", "s", "a", "k")
+	a, _ := join(t, url, "room", "s", "a")
 	// a spoofed hostname with a CRLF: cleaned at ingress, so the notice echoed to
 	// the room (mpv OSD / GUI feed) must not carry the raw control char.
 	evil, _ := join(t, url, "room", "s", "evil%0aFORGED")
@@ -700,56 +639,34 @@ func TestRelayRefusesARequestMissingAField(t *testing.T) {
 	url := serve(t, newRelay(t, 10, 10, 10))
 	for _, q := range []string{"hostname=a&id=i&session=s", "room=r&id=i&session=s", "room=r&hostname=a&session=s", "room=r&hostname=a&id=i"} {
 		_, res, err := websocket.Dial(context.Background(), url+wire.Path+"?"+q,
-			&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {"s"}, wire.CreateKeyHeader: {"k"}}})
+			&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {"s"}}})
 		if err == nil || res == nil || res.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s: got %v, want 400", q, err)
 		}
 	}
 }
 
-// dial connects like a node, and returns the relay's answer. A held member's conn is
-// returned open; anyone else's is closed.
-func dial(t *testing.T, url, roomName, secret, hostname string, createKey ...string) (*websocket.Conn, *http.Response, int) {
+// dial connects like a node, and returns the relay's answer; the conn is closed.
+func dial(t *testing.T, url, roomName, secret, hostname string) (*http.Response, int) {
 	t.Helper()
 	conn, res, err := websocket.Dial(context.Background(),
 		url+wire.Path+"?room="+roomName+"&hostname="+asNode(hostname),
-		&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {secret}, wire.CreateKeyHeader: createKey}})
+		&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {secret}}})
 	if err != nil {
 		if res != nil {
-			return nil, res, res.StatusCode
+			return res, res.StatusCode
 		}
 		t.Fatalf("dial %s: %s", roomName, err)
 	}
-	t.Cleanup(func() { conn.CloseNow() })
-	if res.Header.Get(wire.WaitingHeader) != "yes" {
-		conn.CloseNow()
-	}
-	return conn, res, http.StatusSwitchingProtocols
+	conn.CloseNow()
+	return res, http.StatusSwitchingProtocols
 }
 
-func opened(t *testing.T, url, roomName, secret, hostname string, createKey ...string) (bool, int) {
+// opened dials, and says whether this node opened the room.
+func opened(t *testing.T, url, roomName, secret, hostname string) (bool, int) {
 	t.Helper()
-	_, res, code := dial(t, url, roomName, secret, hostname, createKey...)
+	res, code := dial(t, url, roomName, secret, hostname)
 	return res != nil && res.Header.Get(wire.OpenedHeader) == "yes", code
-}
-
-// held dials as a keyless member and fails unless the relay holds it.
-func held(t *testing.T, url, roomName, secret, hostname string) *websocket.Conn {
-	t.Helper()
-	conn, res, code := dial(t, url, roomName, secret, hostname)
-	if code != http.StatusSwitchingProtocols || res.Header.Get(wire.WaitingHeader) != "yes" {
-		t.Fatalf("%s got %d, want to be held until the room opens", hostname, code)
-	}
-	return conn
-}
-
-// closedWith is the close code the relay ends a held member with.
-func closedWith(t *testing.T, conn *websocket.Conn) websocket.StatusCode {
-	t.Helper()
-	c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_, _, err := conn.Read(c)
-	return websocket.CloseStatus(err)
 }
 
 func gone(t *testing.T, r *relay, roomName string) {
@@ -767,16 +684,16 @@ func gone(t *testing.T, r *relay, roomName string) {
 // nothing. An oversized description is refused.
 func TestRefusedJoinerHearsTheOpenersVideo(t *testing.T) {
 	t.Parallel()
-	r, url := keyed(t, t.TempDir()+"/relay.db")
-	dialWith := func(file, video string, key ...string) (*websocket.Conn, *http.Response) {
+	r, url := onDisk(t, t.TempDir()+"/relay.db")
+	dialWith := func(file, video string) (*websocket.Conn, *http.Response) {
 		conn, res, _ := websocket.Dial(context.Background(), url+wire.Path+"?room=room&hostname="+asNode("a&file="+file),
-			&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {"s"}, wire.CreateKeyHeader: key, wire.VideoHeader: {video}}})
+			&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {"s"}, wire.VideoHeader: {video}}})
 		return conn, res
 	}
-	if _, res := dialWith("abc", strings.Repeat("v", wire.MaxVideo+1), "k"); res == nil || res.StatusCode != http.StatusBadRequest {
+	if _, res := dialWith("abc", strings.Repeat("v", wire.MaxVideo+1)); res == nil || res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("an oversized video got %v, want 400", res)
 	}
-	host, res := dialWith("abc", "described", "k")
+	host, res := dialWith("abc", "described")
 	if host == nil {
 		t.Fatalf("the opener got %v", res)
 	}
@@ -793,8 +710,8 @@ func TestRefusedJoinerHearsTheOpenersVideo(t *testing.T) {
 	refused("remembered", "")
 }
 
-// keyed remembers rooms in db, so a second relay on it is the first one restarted.
-func keyed(t *testing.T, db string) (*relay, string) {
+// onDisk remembers rooms in db, so a second relay on it is the first one restarted.
+func onDisk(t *testing.T, db string) (*relay, string) {
 	t.Helper()
 	r := newRelay(t, 100, 100, 100)
 	var err error
@@ -805,21 +722,20 @@ func keyed(t *testing.T, db string) (*relay, string) {
 	return r, serve(t, r)
 }
 
-// Only a key holder creates a room. A keyless member of a room a key holder opened
-// before, with its secret and file, is held instead of refused, without the room
-// existing, and sent to join the moment a key holder opens it. That holds across a
-// relay restart, until the room is forgotten.
-func TestKeylessMemberIsHeldUntilAKeyHolderOpens(t *testing.T) {
+// Whoever comes first opens a room, and is told so; a joiner of the open room isn't. A
+// closed room reopens only with its secret and for its file, across a relay restart, until
+// it is forgotten: then anyone can take the name.
+func TestARememberedRoomReopensOnlyWithItsSecretAndFile(t *testing.T) {
 	t.Parallel()
 	db := t.TempDir() + "/relay.db"
-	r, url := keyed(t, db)
+	r, url := onDisk(t, db)
 
-	if _, _, code := dial(t, url, "room", "s", "b&file=f"); code != http.StatusUnauthorized {
-		t.Fatalf("keyless before the room was ever opened got %d, want 401", code)
+	if first, code := opened(t, url, "fresh", "s", "a&file=f"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("the first to a new room got %d, opened=%v; want an upgrade and opened", code, first)
 	}
-	host, _ := join(t, url, "room", "s", "a&file=f", "k")
+	host, _ := join(t, url, "room", "s", "a&file=f")
 	if first, code := opened(t, url, "room", "s", "b&file=f"); code != http.StatusSwitchingProtocols || first {
-		t.Fatalf("keyless join of an open room got %d, opened=%v; want an upgrade, not opened", code, first)
+		t.Fatalf("a joiner of an open room got %d, opened=%v; want an upgrade, not opened", code, first)
 	}
 	// a party that ran for a month is remembered from when it closed, not opened
 	if _, err := r.remembered.db.Exec(`UPDATE rooms SET used = 0`); err != nil {
@@ -828,98 +744,23 @@ func TestKeylessMemberIsHeldUntilAKeyHolderOpens(t *testing.T) {
 	host.CloseNow()
 	gone(t, r, "room")
 
+	r2, url2 := onDisk(t, db)
 	for _, c := range []struct {
 		secret, file string
 		want         int
 	}{{"wrong", "f", http.StatusForbidden}, {"s", "other", http.StatusConflict}} {
-		if _, _, code := dial(t, url, "room", c.secret, "b&file="+c.file); code != c.want {
-			t.Fatalf("keyless with secret %q file %q got %d, want %d", c.secret, c.file, code, c.want)
+		if _, code := dial(t, url2, "room", c.secret, "b&file="+c.file); code != c.want {
+			t.Fatalf("reopening with secret %q file %q got %d, want %d", c.secret, c.file, code, c.want)
 		}
 	}
-	b, c := held(t, url, "room", "s", "b&file=f"), held(t, url, "room", "s", "c&file=f")
-	r.mu.Lock()
-	_, exists := r.rooms["room"]
-	r.mu.Unlock()
-	if exists {
-		t.Fatal("holding keyless members created the room")
+	if first, code := opened(t, url2, "room", "s", "b&file=f"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("reopening with its secret and file got %d, opened=%v; want an upgrade and opened", code, first)
 	}
-	if first, code := opened(t, url, "room", "s", "a&file=f", "k"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("key holder got %d, opened=%v; want an upgrade and opened", code, first)
-	}
-	for _, conn := range []*websocket.Conn{b, c} {
-		if got := closedWith(t, conn); got != wire.StatusRoomOpen {
-			t.Fatalf("a held member was closed with %d, want %d", got, wire.StatusRoomOpen)
-		}
-	}
-	gone(t, r, "room")
-
-	r2, url2 := keyed(t, db)
-	held(t, url2, "room", "s", "b&file=f")
-	r3 := newRelay(t, 100, 100, 100)
-	r3.createKey, r3.remembered, r3.waitFor = r2.createKey, r2.remembered, 0
-	if got := closedWith(t, held(t, serve(t, r3), "room", "s", "c&file=f")); got != wire.StatusNotOpened {
-		t.Fatalf("a member held past waitFor was closed with %d, want %d", got, wire.StatusNotOpened)
-	}
+	gone(t, r2, "room")
 	if _, err := r2.remembered.db.Exec(`UPDATE rooms SET used = 0`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, code := dial(t, url2, "room", "s", "b&file=f"); code != http.StatusUnauthorized {
-		t.Fatalf("keyless for a forgotten room got %d, want 401", code)
+	if first, code := opened(t, url2, "room", "other", "c&file=g"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("a forgotten room's name got %d, opened=%v; want anyone to open it", code, first)
 	}
-}
-
-// Held members leave nothing behind, so a room name can't pile up waiters' state.
-func TestHeldMembersLeaveNothingBehind(t *testing.T) {
-	t.Parallel()
-	r := newRelay(t, 100, 100, 100)
-	url := serve(t, r)
-	opened(t, url, "room", "s", "a", "k")
-	gone(t, r, "room")
-	held(t, url, "room", "s", "b").CloseNow()
-	eventually(t, "a member that stopped waiting is still counted", func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return len(r.opening) == 0
-	})
-}
-
-// A key holder starting over in a remembered room's name replaces what was
-// remembered, so a room name can be reused for another video.
-func TestKeyHolderReplacesARememberedRoom(t *testing.T) {
-	t.Parallel()
-	r := newRelay(t, 100, 100, 100)
-	url := serve(t, r)
-	opened(t, url, "room", "s", "a&file=f", "k")
-	gone(t, r, "room")
-	if _, code := opened(t, url, "room", "s2", "a&file=g", "k"); code != http.StatusSwitchingProtocols {
-		t.Fatalf("key holder with a new secret and file got %d, want an upgrade", code)
-	}
-	gone(t, r, "room")
-	if _, _, code := dial(t, url, "room", "s", "b&file=f"); code != http.StatusForbidden {
-		t.Fatalf("keyless with the old secret got %d, want 403", code)
-	}
-	held(t, url, "room", "s2", "b&file=g")
-}
-
-// A room holds at most MAX_WAITING keyless members, so a secret can't pin every
-// connection the relay has; the next one waits its turn through the node's backoff.
-func TestHeldMembersPerRoomAreCapped(t *testing.T) {
-	t.Parallel()
-	r := newRelay(t, 100, 100, 100)
-	url := serve(t, r)
-	r.mu.Lock()
-	r.maxWaiting = 2
-	r.mu.Unlock()
-	opened(t, url, "room", "s", "a", "k")
-	gone(t, r, "room")
-	held(t, url, "room", "s", "b")
-	c := held(t, url, "room", "s", "c")
-	if _, _, code := dial(t, url, "room", "s", "d"); code != http.StatusServiceUnavailable {
-		t.Fatalf("a third held member got %d, want 503", code)
-	}
-	c.CloseNow()
-	eventually(t, "a member that stopped waiting still counts against the cap", func() bool {
-		_, _, code := dial(t, url, "room", "s", "d")
-		return code == http.StatusSwitchingProtocols
-	})
 }

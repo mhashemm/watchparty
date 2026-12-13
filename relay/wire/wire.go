@@ -4,12 +4,10 @@ package wire
 
 import (
 	"encoding/json"
-
-	"github.com/coder/websocket"
 )
 
 // Path is where a node dials, with the room, hostname, id, session and file in the query.
-// The secret and the create key go in headers, never the query: proxies log it.
+// The secret goes in a header, never the query: proxies log it.
 const (
 	Path = "/ws"
 
@@ -19,12 +17,9 @@ const (
 	SessionParam  = "session"
 	FileParam     = "file"
 
-	SecretHeader    = "room-secret"
-	CreateKeyHeader = "create-key"
+	SecretHeader = "room-secret"
 	// OpenedHeader is "yes" on the 101 for the node whose request created the room.
 	OpenedHeader = "room-opened"
-	// WaitingHeader is "yes" on the 101 for a node held until a key holder opens the room.
-	WaitingHeader = "room-waiting"
 	// VideoHeader is the node's video as the party describes it to a refused joiner. The
 	// relay keeps the opener's in memory and sends it back on a 409, unread.
 	VideoHeader = "room-video"
@@ -33,12 +28,6 @@ const (
 // MaxVideo caps VideoHeader: the relay keeps one per open room, and nginx and Cloudflare
 // in front of it refuse a header over 8KB.
 const MaxVideo = 2048
-
-// How the relay closes a held node: join now, or give up.
-const (
-	StatusRoomOpen  websocket.StatusCode = 4001
-	StatusNotOpened websocket.StatusCode = 4002
-)
 
 // Message is every frame: the sender's hostname, its id, and its raw mpv JSON, which the
 // relay forwards without parsing. The id is one rand.Text() per party, never the session,

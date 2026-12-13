@@ -197,7 +197,7 @@ const (
 
 var (
 	savedSettings = settings{Hostname: "Mo", Local: true}
-	withKey       = settings{Hostname: "Mo", Local: true, CreateKey: "k3y", PPort: "7000", MpvFlags: "--fullscreen", MpvPicker: "corner"}
+	customized    = settings{Hostname: "Mo", Local: true, PPort: "7000", MpvFlags: "--fullscreen", MpvPicker: "corner"}
 )
 
 func scenes() map[string]scene {
@@ -238,7 +238,7 @@ func scenes() map[string]scene {
 	}
 	m := map[string]scene{
 		"settings": {height: 1500, at: 27 * time.Second, settings: savedSettings, js: `show("settings")`, setup: func(v *view) { v.tab = "settings" }},
-		"settings-update": {height: 1900, at: 27 * time.Second, settings: withKey,
+		"settings-update": {height: 1900, at: 27 * time.Second, settings: customized,
 			update: map[string]any{"current": "v0.0.58", "latest": "v0.0.59", "available": true},
 			tools: []tool{
 				{Name: "mpv", Version: "0.40.0", Path: `C:\Program Files\Watch Party\mpv\mpv.exe`},

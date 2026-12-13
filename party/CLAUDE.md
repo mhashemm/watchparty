@@ -136,7 +136,7 @@ SIGTERM. Nothing asserts a rejected node's exit code: check by hand that a wrong
   stopped. A later `Serve` error cancels `c`, harmless at shutdown.
 - A failed `-addrs` peer is logged, not fatal, except `ErrDifferentFile` and
   `ErrWrongSecret`, **unless every one failed** (`errNobody`): that joiner would play alone.
-- **Given no `-addrs`, it tells mpv `Opened`**, as the relay client does for the key holder:
+- **Given no `-addrs`, it tells mpv `Opened`**, as the relay client does for the room's opener:
   this node started the party, so its entry and position are the party's.
 - An `EvictAfter` of zero (the GUI) means `DefaultEvictAfter`.
 - **`upnpLogger` flattens control characters:** its values come from whatever answers
@@ -148,17 +148,15 @@ SIGTERM. Nothing asserts a rejected node's exit code: check by hand that a wrong
 
 ## `ws.go`: the relay client
 
-- `dial` puts room, hostname, id, session and file in the query, and the secret and create
-  key in **headers** (`room-secret`, `create-key`), since proxies log query strings. A
-  trailing slash on the address is trimmed, so a pasted `wss://host/` still works.
+- `dial` puts room, hostname, id, session and file in the query, and the secret in a
+  **header** (`room-secret`), since proxies log query strings. A trailing slash on the
+  address is trimmed, so a pasted `wss://host/` still works.
 - How the node reacts to each relay status:
 
   | Status | Relay meaning | Node |
   |---|---|---|
   | 400 | missing room or hostname | gives up (`errRejected`) |
-  | 101 + `room-waiting` | held: remembered room, no key | logs the "not open yet" line, reads until the close: 4001 dials again at once, 4002 gives up ("did not open") |
-  | 401 | room not open or remembered, no create key sent | retries: "room X is not open yet, waiting for someone with -createKey". Gives up (`errRejected`) if `Run` generated the room, since no host is coming, and after 30 minutes of 401s since the last connection (`r.wait`, "did not open within"), since a fake invite would wait forever |
-  | 403 | wrong secret or create key | gives up: `Run` returns `rejected by relay: …`, printed once. A wrong secret never becomes right, and retrying burns the relay's rate limit |
+  | 403 | wrong secret | gives up: `Run` returns `rejected by relay: …`, printed once. A wrong secret never becomes right, and retrying burns the relay's rate limit |
   | 409 | not the room creator's file | gives up, `errRejected` wrapping `server.DifferentFile` with the room's `room-video` |
   | 429, 503 | rate limit, caps | retries; the dial line starts with the status and says which, for the GUI |
   | other | | retries |

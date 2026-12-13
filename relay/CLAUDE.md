@@ -13,7 +13,7 @@ assessment is kept private, out of the repo.
 ```sh
 go test -race ./relay
 docker build -f relay/Dockerfile -t watchparty-relay .     # from the REPO ROOT
-CREATE_KEY=k [ADDR=:8080] [DB=relay.db] [TRUST_PROXY=true] [ROOMS_PER_HOUR=10] [MAX_ROOMS=10000] [MAX_CONNS=5000] [MAX_WAITING=20] ./relay
+[ADDR=:8080] [DB=relay.db] [TRUST_PROXY=true] [ROOMS_PER_HOUR=10] [MAX_ROOMS=10000] [MAX_CONNS=5000] ./relay
 ```
 
 **Env vars only, no flags.** An empty value means the default; one that doesn't parse
@@ -29,14 +29,12 @@ goes there too. Not in the release; deployed by the `deploy-relay` workflow (`de
 - **Dumb fan-out.** Frames are forwarded as opaque bytes and never sent back to their
   sender, so the relay needs no counters and never parses playback. It only synthesizes
   notices, as `show-text` events (so it imports `mpv`).
-- **Open rooms are memory only.** The first joiner's secret and file define the room; it is
-  deleted when its last member leaves. No accounts, no playback state.
-- **`CREATE_KEY` is required**, or the relay won't start: without it, anyone who finds
-  the relay gets an anonymous fan-out for any bytes. Only a key holder creates a room.
+- **Open rooms are memory only.** Anyone can open one: the first joiner's secret and file
+  define the room; it is deleted when its last member leaves. No accounts, no playback state.
 - **Closed rooms are remembered** (`rooms.go`, SQLite at `DB`): name, SHA-256 of the
-  secret, file, last used (opened or closed), forgotten after 30 days. A keyless member of
-  a remembered one is **held** until a key holder opens it. Pure-Go `modernc.org/sqlite`:
-  releases and the `scratch` image are `CGO_ENABLED=0`.
+  secret, file, last used (opened or closed), forgotten after 30 days. Until then it
+  reopens only with its secret and for its file, so nobody else takes its name. Pure-Go
+  `modernc.org/sqlite`: releases and the `scratch` image are `CGO_ENABLED=0`.
 - **`room` and `hostname` arrive URL-decoded**, so a newline is one `%0a` away. `hostname`
   is cleaned once at ingress, since notices echo it. `room` is the routing key, so it stays
   raw and every log site cleans it.
@@ -47,19 +45,11 @@ goes there too. Not in the release; deployed by the `deploy-relay` workflow (`de
 ## Protocol
 
 - `GET /ws?room=&hostname=&id=&session=&file=` upgrades. The secret is in the
-  **`room-secret`** header, never the query (proxies log it); the create key, needed
-  only to open a room, in **`create-key`**. `file` isn't secret. **`room-video`**: the
-  opener's is kept with the open room, in memory only (names stay off the disk), and sent
-  back on a 409, unread; over `MaxVideo` is 400.
-- The 101 carries **`room-opened: yes`** for the node that created the room with the key:
-  its position is the party's, and a joiner jumps to it (`mpv/CLAUDE.md`, joining).
-- **Held** (`hold`): a keyless member of a remembered room gets a 101 with
-  **`room-waiting: yes`**. Nothing is relayed and no room exists. It is
-  pinged like a member, and closed with **4001** when a key holder creates the room (the
-  node dials again at once and joins) or **4002** after `waitFor`, 30 minutes (it gives up).
-  `opening` counts who waits per room and goes when the last stops. **`MAX_WAITING`** (20)
-  per room, then 503 (the node retries): anyone with a secret could otherwise pin every
-  connection for 30 minutes.
+  **`room-secret`** header, never the query (proxies log it). `file` isn't secret.
+  **`room-video`**: the opener's is kept with the open room, in memory only (names stay off
+  the disk), and sent back on a 409, unread; over `MaxVideo` is 400.
+- The 101 carries **`room-opened: yes`** for the node whose request created the room: its
+  position is the party's, and a joiner jumps to it (`mpv/CLAUDE.md`, joining).
 - Notices: "X has joined" and "X has left" to the room, and "connected to Y" to the
   joiner once per member already there, so the last joiner learns who is in the room. Each
   carries the member's `id` as `from`, the id its frames carry: names may be shared.
@@ -79,17 +69,11 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
    - Existing room: constant-time secret compare. Wrong → 403, and it costs rate-limit
      quota (429 once over). Right secret but another `file` → 409, free, and only after
      the secret, so outsiders can't probe what a room plays.
-   - New room, no key sent and not remembered → 401, free: a guest who arrived before
-     the host, and the node keeps retrying.
-   - New remembered room, no key: secret hash (403, costing quota like any wrong secret),
-     then file (409), then held, free.
-   - New room: rate limit (429) → create-key compare (403, after the quota is spent, so
-     guessing costs) → `MAX_ROOMS` (503) → create. A key holder overwrites what was
-     remembered, so a room name can be reused for another video. **Anyone held for the room
-     is released only once the key holder is added** (`opened`): released at create, one
-     could be added first and say `joined` to an empty room, and nobody answered it.
-   - The remembered row is read **before** `r.mu`, since keyless retries are free and
-     shouldn't hold every room up on the disk; written after `admit` and on reaping.
+   - New remembered room: secret hash (403, costing quota like any wrong secret), then
+     file (409).
+   - New room: rate limit (429) → `MAX_ROOMS` (503) → create.
+   - The remembered row is read **before** `r.mu`, so one request never holds every room
+     up on the disk; written after `admit` and on reaping.
 4. `websocket.Accept`. On failure, `leave(name, rm, nil)` reaps a room `admit` just made,
    announcing nothing.
 5. **`add`** registers the member only once `m.conn` is set, or `broadcast` could reach
@@ -97,7 +81,7 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
    - **Not the room `admit` returned** (its last member left between this `admit` and `add`):
      close with `StatusTryAgainLater`, and the node redials through `admit`. `add` and `leave`
      compare the room, not the name: a slow handler joined a newer room of that name, never
-     checked against its secret, and its leave reaped it before the key holder was in.
+     checked against its secret, and its leave reaped it before its opener was in.
    - **Same `session` already there:** swap it in and `CloseNow` the old one,
      with no "has joined", and the old one's `leave` sends no "has left". Keyed on
      session, not hostname: two machines with one hostname kicked each other out.
@@ -131,9 +115,8 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
 - It over-counts on collision and never under-counts, so an attacker can't collide into
   extra quota; the cost is a rare false rejection (~1e-8 at 10k addresses an hour).
   Seeds are per process, so collisions can't be targeted. Counters saturate.
-- Counted against `ROOMS_PER_HOUR`: room creations, failed secrets, any create that
-  sends a key. Free: joining an existing room (or a party of eight would use up one
-  person's quota), a keyless create of a room never opened, and being held.
+- Counted against `ROOMS_PER_HOUR`: room creations and failed secrets. Free: joining an
+  existing room, or a party of eight would use up one person's quota.
 
 ## Client IP and HTTP server
 
@@ -175,9 +158,8 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
   Docker volume, so nothing lands outside the repo; the folder is in git (`.gitkeep`) and
   `create_host_path: false` stops compose making it as root. `.dockerignore` keeps the data
   out of the build. SQLite's temp store is memory: `scratch` has no `/tmp`.
-- Compose: `printf 'CREATE_KEY=%s\nUID=%s\nGID=%s\n' "$(openssl rand -hex 16)" "$(id -u)" "$(id -g)"
-  > relay/.env` (also `PORT`, `TRUST_PROXY`), then `docker compose -f relay/compose.yaml up -d --build`.
-  `relay/.env` must exist and is ignored by git and Docker. `PORT` is the host port,
+- Compose: `printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > relay/.env` (also `PORT`,
+  `TRUST_PROXY`), then `docker compose -f relay/compose.yaml up -d --build`. `relay/.env` must exist and is ignored by git and Docker. `PORT` is the host port,
   read by compose; leave `ADDR` alone there.
 
 ## Tests (`main_test.go`)
@@ -191,5 +173,4 @@ Real websockets against `httptest`, all parallel.
   FIFO, so whatever was sent before the marker arrives first. A joiner's own notices
   are queued after `add`, so mark **from** the joiner first, then **to** it.
 - End to end: `e2e.py --mode relay` (fan-out, isolation, reconnect through a TCP proxy)
-  and `--mode caps` (every cap, `CREATE_KEY`, `[R20]`'s socket that never answers
-  pings).
+  and `--mode caps` (every cap, `[R20]`'s socket that never answers pings).

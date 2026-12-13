@@ -82,7 +82,7 @@ var tips = []tip{
 		"Other people on the torrent can see your IP address, and you upload to them while you watch.",
 	}},
 	{title: "Connecting", points: []string{
-		"<b>Over the internet</b> goes through a relay, and works from anywhere. Starting a party on the relay needs its create key: add it in Settings. Joining needs none.",
+		"<b>Over the internet</b> goes through a relay, and works from anywhere.",
 		"<b>Peer-to-Peer</b> connects straight to your friends, with no relay. Untick its Wi-Fi box to reach them through your router instead.",
 	}},
 }

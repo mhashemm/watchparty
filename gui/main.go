@@ -29,21 +29,20 @@ import (
 )
 
 type form struct {
-	Mode      string `json:"mode"`
-	File      string `json:"file"`
-	Hostname  string `json:"hostname"`
-	Room      string `json:"room"`
-	Secret    string `json:"secret"`
-	CreateKey string `json:"createKey"`
-	CacheDir  string `json:"cacheDir"`
-	Local     bool   `json:"local"`
-	Playlist  bool   `json:"playlist"`
-	Port      string `json:"port"`
-	PPort     string `json:"pport"`
-	Addrs     string `json:"addrs"`
-	Mpv       string `json:"mpv"`
-	MpvFlags  string `json:"mpvFlags"`
-	Continue  string `json:"continue"`
+	Mode     string `json:"mode"`
+	File     string `json:"file"`
+	Hostname string `json:"hostname"`
+	Room     string `json:"room"`
+	Secret   string `json:"secret"`
+	CacheDir string `json:"cacheDir"`
+	Local    bool   `json:"local"`
+	Playlist bool   `json:"playlist"`
+	Port     string `json:"port"`
+	PPort    string `json:"pport"`
+	Addrs    string `json:"addrs"`
+	Mpv      string `json:"mpv"`
+	MpvFlags string `json:"mpvFlags"`
+	Continue string `json:"continue"`
 }
 
 var pickExts = append(slices.Clone(party.VideoExts), ".torrent")
@@ -76,7 +75,6 @@ func (f form) config() (party.Config, error) {
 		cfg.Relay = party.RelayAddress()
 		cfg.Room = strings.TrimSpace(f.Room)
 		cfg.Secret = strings.TrimSpace(f.Secret)
-		cfg.CreateKey = strings.TrimSpace(f.CreateKey)
 		return cfg, err
 	}
 	cfg.Local = f.Local
@@ -276,7 +274,7 @@ func (g *gui) saveSettings(in settings) error {
 	g.store.mu.Lock()
 	s := &g.store.Settings
 	s.Mpv, s.MpvFlags = strings.TrimSpace(in.Mpv), strings.TrimSpace(in.MpvFlags)
-	s.CreateKey, s.PPort = strings.TrimSpace(in.CreateKey), strings.TrimSpace(in.PPort)
+	s.PPort = strings.TrimSpace(in.PPort)
 	s.CacheDir = strings.TrimSpace(in.CacheDir)
 	s.MpvPicker = in.MpvPicker
 	err := g.store.saveSettings()

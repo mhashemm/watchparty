@@ -59,9 +59,6 @@ Torrents
   cache folder, or -cacheDir to use another. Other people on the torrent can see your IP address,
   and you upload to them while you watch.
 
-Relays
-  Opening a party on the relay needs its create key: add -createKey KEY. Joining needs none.
-
 Flags
 `
 
@@ -81,7 +78,6 @@ func main() {
 	flag.StringVar(&cfg.Room, "room", "", "relay room code (generated if empty)")
 	flag.StringVar(&cfg.Secret, "secret", "", "party secret, for the relay room or the direct mesh (generated if empty)")
 	flag.StringVar(&cfg.CacheDir, "cacheDir", "", "folder for torrent downloads, instead of your system's cache folder")
-	flag.StringVar(&cfg.CreateKey, "createKey", "", "the relay's key, needed to open a new room; joining needs none")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	doUpdate := flag.Bool("update", false, "update to the latest release and exit")
 	flag.Usage = func() {

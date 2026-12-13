@@ -267,7 +267,7 @@ func (v *view) fill(name, val string) error {
 	eds := map[string]*widget.Editor{
 		"invite": &t.invite, "hostname": &t.hostname, "file": &t.file, "room": &t.room,
 		"secret": &t.secret, "addrs": &t.addrs, "psecret": &t.psecret, "port": &t.port, "chat": &t.chat,
-		"mpv": &p.mpv, "mpvFlags": &p.mpvFlags, "createKey": &p.createKey,
+		"mpv": &p.mpv, "mpvFlags": &p.mpvFlags,
 		"pport": &p.pport, "cacheDir": &p.cacheDir,
 	}
 	bools := map[string]*widget.Bool{"playlist": &t.playlist, "local": &t.local, "members": &t.members, "chart": &t.chart, "said-more": &t.saidMore}
@@ -403,7 +403,7 @@ func (v *view) ui() map[string]any {
 		"go":      goLabel(running),
 		"history": history,
 		"settings": map[string]any{"mpv": p.mpv.Text(), "mpvFlags": p.mpvFlags.Text(),
-			"createKey": p.createKey.Text(), "pport": p.pport.Text(), "cacheDir": p.cacheDir.Text(), "picker": p.picker.Value, "theme": p.theme.Value,
+			"pport": p.pport.Text(), "cacheDir": p.cacheDir.Text(), "picker": p.picker.Value, "theme": p.theme.Value,
 			"saved": p.saved, "mpvDefault": a.defaultMpv, "cacheDirDefault": a.defaultCacheDir, "picking": p.picking},
 		"about": map[string]any{"version": v.versionText(), "button": v.aboutButton(), "buttonOff": running || p.updating,
 			"dot": v.updateDot, "storePath": a.storePath, "tools": a.tools},

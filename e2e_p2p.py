@@ -25,9 +25,9 @@ def p2p_suite():
         h = subprocess.run([BIN, "-h"], capture_output=True, text=True)
         text = h.stdout + h.stderr
         ok("it exits 0", h.returncode == 0, h.returncode)
-        for section in ("Start a party", "Join a party", "Watch together", "Automatic pauses", "Links", "Playlists", "Torrents", "Relays", "Flags"):
+        for section in ("Start a party", "Join a party", "Watch together", "Automatic pauses", "Links", "Playlists", "Torrents", "Flags"):
             ok(f"it has {section}", re.search(rf"^{section}$", text, re.M), text[:200])
-        ok("it lists the flags", "-playlist" in text and "-createKey" in text)
+        ok("it lists the flags", "-playlist" in text and "-cacheDir" in text)
         ok("it isn't tied to one kind of video", not COUPLED.search(text), str(COUPLED.findall(text)))
 
     @case("[2b] the sync-critical mpv options win over the user's own flags")

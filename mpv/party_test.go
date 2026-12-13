@@ -838,7 +838,7 @@ func TestPartySettlesAfterAMemberLosesTheRelay(t *testing.T) {
 	})
 }
 
-// The relay itself goes away: everyone plays on, the key holder opens the room again, and
+// The relay itself goes away: everyone plays on, the first back opens the room again, and
 // the others come back to it. Nobody did anything meanwhile, so nobody stops.
 func TestNobodyStopsWhenTheRelayRestarts(t *testing.T) {
 	forSeeds(t, func(t *testing.T, seed uint64) {
@@ -1098,9 +1098,9 @@ func TestSeekAndResumeAtOnceDoesNotPauseAnyone(t *testing.T) {
 	})
 }
 
-// A party continued later: the key holder opens the room where it stopped, and members
-// who stopped elsewhere, on other entries, all end up where the key holder is. The key
-// holder says joined too, before the relay tells it it opened the room. Without its stamp
+// A party continued later: the first back opens the room where it stopped, and members
+// who stopped elsewhere, on other entries, all end up where the opener is. The opener
+// says joined too, before the relay tells it it opened the room. Without its stamp
 // for opening, or with an older entry followed, seed 0 fails.
 func TestJoinersTakeTheOpenersSpot(t *testing.T) {
 	forManySeeds(t, 600, func(t *testing.T, seed uint64) {
@@ -1119,11 +1119,11 @@ func TestJoinersTakeTheOpenersSpot(t *testing.T) {
 		s.run()
 		for _, n := range []*simNode{g, h} {
 			if n.entry != o.entry || n.pos != o.pos {
-				t.Errorf("seed %d: %s is on %d at %.1f, the key holder on %d at %.1f: %q", seed, n.name, n.entry, n.pos, o.entry, o.pos, n.notices)
+				t.Errorf("seed %d: %s is on %d at %.1f, the opener on %d at %.1f: %q", seed, n.name, n.entry, n.pos, o.entry, o.pos, n.notices)
 			}
 		}
 		if o.entry != 1 || o.pos != 40 {
-			t.Errorf("seed %d: the key holder moved to %d at %.1f: %q", seed, o.entry, o.pos, o.notices)
+			t.Errorf("seed %d: the opener moved to %d at %.1f: %q", seed, o.entry, o.pos, o.notices)
 		}
 	})
 }

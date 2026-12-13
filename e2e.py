@@ -19,8 +19,8 @@ own ports and in its own run directory:
          Both of these also check that a joiner playing a different file is
          refused, and that the same file renamed, moved and re-dated is not.
   media  through a relay too: torrents, odd file names, and a folder as a playlist.
-  caps   one fresh relay per case: every abuse cap, CREATE_KEY, and dropping a
-         client that never answers pings.
+  caps   one fresh relay per case: every abuse cap, and dropping a client that
+         never answers pings.
   gui    real GUIs, each a native window on Xvfb, driven through the e2e
          control socket a -tags e2e build has: every status, both modes, the
          invite, the feed, Browse through a fake portal, Settings, history,

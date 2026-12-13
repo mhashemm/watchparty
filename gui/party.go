@@ -94,7 +94,7 @@ func newPartyTab() *partyTab {
 func (t *partyTab) form(s settings) form {
 	f := form{Mode: t.mode.Value, File: t.file.Text(), Hostname: t.hostname.Text(), Room: t.room.Text(),
 		Secret: t.secret.Text(), Local: t.local.Value, Playlist: t.playlist.Value, Port: t.port.Text(), Addrs: t.addrs.Text(),
-		CreateKey: s.CreateKey, CacheDir: s.CacheDir, PPort: s.PPort, Mpv: s.Mpv, MpvFlags: s.MpvFlags}
+		CacheDir: s.CacheDir, PPort: s.PPort, Mpv: s.Mpv, MpvFlags: s.MpvFlags}
 	if f.Mode == "direct" {
 		f.Secret = t.psecret.Text()
 	}

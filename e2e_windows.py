@@ -355,11 +355,11 @@ def app_mode(dark):
 def cli_suite():
     A, B, C = "winA", "winB", "winC"
     print("\n=== cli: three nodes through one relay, over mpv's named pipes ===")
-    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", CREATE_KEY="k", DB=os.path.join(RUN, "relay.db")),
+    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", DB=os.path.join(RUN, "relay.db")),
                              stdout=open(os.path.join(RUN, "relay.log"), "wb"), stderr=subprocess.STDOUT)
     others_procs.append(relay)
     for n in (A, B, C):
-        launch(n, "-relay", "-room", "winroom", "-secret", "winsecret", *(["-createKey", "k"] if n == A else []))
+        launch(n, "-relay", "-room", "winroom", "-secret", "winsecret")
     until(lambda: all(booted(n) for n in (A, B, C)), BOOT)
     for n in (A, B, C):
         resolve(n)
@@ -427,7 +427,7 @@ def cli_suite():
     if not os.path.exists(com):
         print(f"  SKIP  no mpv.com next to {shutil.which('mpv')}")
     else:
-        M = launch("winCom", "-relay", "-room", "comroom", "-secret", "winsecret", "-createKey", "k", mpv=com)
+        M = launch("winCom", "-relay", "-room", "comroom", "-secret", "winsecret", mpv=com)
         until(lambda: booted(M), BOOT)
         resolve(M)
         ok("its child is mpv.exe", bool(nodes[M]["pipe"]))
@@ -442,7 +442,7 @@ def cli_suite():
 def gui_suite():
     H, G = "winHost", "winGuest"
     print("\n=== gui: two GUIs built -H=windowsgui, each a real window ===")
-    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", CREATE_KEY="k", DB=os.path.join(RUN, "relay-gui.db")),
+    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", DB=os.path.join(RUN, "relay-gui.db")),
                              stdout=open(os.path.join(RUN, "relay-gui.log"), "wb"), stderr=subprocess.STDOUT)
     others_procs.append(relay)
     for n in (H, G):
@@ -459,7 +459,7 @@ def gui_suite():
 
     print("\n[W10] a relay party from the window: mpv starts under the windowsgui parent")
     for n in (H, G):
-        must(f"{n} saved its settings", save_settings(n, mpvFlags=MPVFLAGS, **({"createKey": "k"} if n == H else {})) == "Saved.", ui(n)["settings"]["saved"])
+        must(f"{n} saved its settings", save_settings(n, mpvFlags=MPVFLAGS) == "Saved.", ui(n)["settings"]["saved"])
     fill(H, hostname=H, file=MEDIA)
     go(H)
     must(f"{H} is in", until(lambda: status(H).startswith("You're in"), BOOT), status(H))

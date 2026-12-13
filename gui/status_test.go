@@ -105,7 +105,6 @@ func TestPlanFor(t *testing.T) {
 func TestRelayTroubles(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ line, want string }{
-		{"relay: dial: room AB is not open yet: …", "Waiting for the host to open this room. It starts by itself once they're in."},
 		{"relay: dial: 429 Too Many Requests", "This relay has had too many attempts from your network. Trying again; it clears within the hour."},
 		{"relay: dial: 503 Service Unavailable", "The relay is full right now. Trying again…"},
 		{"relay: disconnected", "Lost the relay. Reconnecting…"},
@@ -287,8 +286,6 @@ func TestDiagnoses(t *testing.T) {
 	}{
 		{"rejected by relay: not the same file", false, "Diagnosis: your video is not the same file as the party's. Pick the same video and start again. If the party is watching a whole folder, tick the box under File."},
 		{"rejected by relay: not the same file", true, "Diagnosis: this folder doesn't match the party's. Everyone needs the same videos in the same order, with the box ticked."},
-		{"rejected by relay: the room did not open", false, "Diagnosis: nobody opened this room for 30 minutes. Start again once someone with the create key is in."},
-		{"rejected by relay: opening a room needs -createKey", false, "Diagnosis: this relay needs a create key to open a new party. Add it in Settings and start again."},
 		{"rejected by relay: wrong secret", false, "Diagnosis: the relay rejected this room or secret. Check the invite and start again."},
 		{`exec: "mpv": executable file not found in $PATH`, false, "Diagnosis: mpv isn't installed, or this app can't find it. Install mpv, or choose mpv on the Settings page."},
 		{"the disk is full", false, "Diagnosis: the disk is full. The patient chart below has the details."},

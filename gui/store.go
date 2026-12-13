@@ -17,14 +17,13 @@ const (
 )
 
 type settings struct {
-	Hostname  string `json:"hostname"`
-	Mpv       string `json:"mpv"`
-	MpvFlags  string `json:"mpvFlags"`
-	CreateKey string `json:"createKey"`
-	CacheDir  string `json:"cacheDir"`
-	PPort     string `json:"pport"`
-	Local     bool   `json:"local"`
-	Port      string `json:"port"`
+	Hostname string `json:"hostname"`
+	Mpv      string `json:"mpv"`
+	MpvFlags string `json:"mpvFlags"`
+	CacheDir string `json:"cacheDir"`
+	PPort    string `json:"pport"`
+	Local    bool   `json:"local"`
+	Port     string `json:"port"`
 	// MpvPicker is when mpv's reaction picker shows (mpv.PickerModes, "" the default); the
 	// GUI's always does
 	MpvPicker string `json:"mpvPicker,omitempty"`

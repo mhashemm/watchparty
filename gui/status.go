@@ -19,7 +19,7 @@ type watch struct {
 	// file is the form's, whose name heads the feed until mpv names the file it plays
 	file string
 
-	ready, relay, connected, reconnecting, waiting bool
+	ready, relay, connected, reconnecting bool
 	// busy is why the relay turned this node away: "limited" (429) or "full" (503)
 	busy           string
 	unreachable    bool
@@ -131,11 +131,10 @@ func (w *watch) line(line string) {
 		if w.connected {
 			w.members = nil
 		}
-		w.connected, w.reconnecting, w.waiting, w.busy = true, false, false, ""
+		w.connected, w.reconnecting, w.busy = true, false, ""
 	}
 	if strings.HasPrefix(msg, "relay: dial") || strings.HasPrefix(msg, "relay: disconnected") {
 		w.reconnecting = true
-		w.waiting = strings.Contains(msg, "is not open yet")
 		switch {
 		case strings.HasPrefix(msg, "relay: dial: 429 "):
 			w.busy = "limited"
@@ -566,10 +565,6 @@ func (w *watch) render(running bool, exitErr string, refusal *party.NotTheSameFi
 		switch {
 		case strings.Contains(exitErr, "not the same file"):
 			rejected = "file"
-		case strings.Contains(exitErr, "did not open"):
-			rejected = "unopened"
-		case strings.Contains(exitErr, "-createKey"):
-			rejected = "key"
 		default:
 			rejected = "secret"
 		}
@@ -579,14 +574,8 @@ func (w *watch) render(running bool, exitErr string, refusal *party.NotTheSameFi
 		s.text, s.bad = refusedFor(refusal), true
 	case rejected == "file":
 		s.text, s.bad = notSameFile, true
-	case rejected == "unopened":
-		s.text, s.bad = "Diagnosis: nobody opened this room for 30 minutes. Start again once someone with the create key is in.", true
-	case rejected == "key":
-		s.text, s.bad = "Diagnosis: this relay needs a create key to open a new party. Add it in Settings and start again.", true
 	case rejected != "":
 		s.text, s.bad = "Diagnosis: the relay rejected this room or secret. Check the invite and start again.", true
-	case running && w.waiting:
-		s.text, s.walking = "Waiting for the host to open this room. It starts by itself once they're in.", true
 	case running && w.busy == "limited":
 		s.text, s.walking = "This relay has had too many attempts from your network. Trying again; it clears within the hour.", true
 	case running && w.busy == "full":

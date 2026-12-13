@@ -151,10 +151,6 @@ PORTS["upnpNode"] = args.port_base + len(NODES) + 13
 PORTS["jitter"] = args.port_base + len(NODES) + 14
 JITTERED = args.jitter if args.mode in JITTER_PHASES else None
 RELAY_URL = f"ws://127.0.0.1:{PORTS['jitter' if JITTERED else 'relay']}"
-CREATE_KEY = "k"
-# the first node launched into a room is its host and has the key, as someone who starts a
-# party and shares the invite; the rest join without it. create_key overrides either way.
-hosted = set()
 ROOM, SECRET = "e2eroom", "e2esecret"
 A, LAST = NODES[0], NODES[-1]
 
@@ -458,7 +454,7 @@ def kill_mpv_for(sock):
             pass
 
 
-def launch(name, addrs=None, room=None, secret=None, tag=None, relay=None, create_key=None, media=None, evict="1ms", local=True, mpv=None, mpvflags="", port=None, playlist=False, cache=None):
+def launch(name, addrs=None, room=None, secret=None, tag=None, relay=None, media=None, evict="1ms", local=True, mpv=None, mpvflags="", port=None, playlist=False, cache=None):
     """Start a node. room!=None selects relay mode, through relay (WATCHPARTY_RELAY); addrs is
     the p2p bootstrap. evict is -evictAfter, short by default so the strike cases need no
     5-minute wait."""
@@ -467,11 +463,6 @@ def launch(name, addrs=None, room=None, secret=None, tag=None, relay=None, creat
     cmd = [BIN, "-file", media or MEDIA, "-hostname", name, "-mpvFlags", f"{MPVFLAGS} {mpvflags}"] + (["-mpv", mpv] if mpv else []) + (["-playlist"] if playlist else []) + (["-cacheDir", cache] if cache else [])
     if room is not None:
         cmd += ["-relay", "-room", room, "-secret", secret or SECRET]
-        if create_key is None:
-            create_key = "" if room in hosted else CREATE_KEY
-        hosted.add(room)
-        if create_key:
-            cmd += ["-createKey", create_key]
     else:
         cmd += ["-local"] if local else []
         cmd += ["-port", str(port or PORTS[name]), "-secret", secret or SECRET]
@@ -567,7 +558,7 @@ def free_port():
 def launch_relay(extra=None, port=None):
     path = relay_files(port) + ".log"
     # every case opens a room of its own; the caps phase tests the limit on relays of its own
-    env = {**os.environ, "ADDR": f"127.0.0.1:{port or PORTS['relay']}", "DB": relay_files(port) + ".db", "CREATE_KEY": CREATE_KEY, "ROOMS_PER_HOUR": "1000", **(extra or {})}
+    env = {**os.environ, "ADDR": f"127.0.0.1:{port or PORTS['relay']}", "DB": relay_files(port) + ".db", "ROOMS_PER_HOUR": "1000", **(extra or {})}
     # append: a restart in [R13] must not lose the first run's lines
     p = subprocess.Popen([RELAY_BIN], env=env, stdout=open(path, "ab"), stderr=subprocess.STDOUT)
     relays.append(p)
