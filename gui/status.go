@@ -726,17 +726,10 @@ func partyTitle(p session, files int) string {
 	return count
 }
 
-// forgetAfter is how long the relay keeps a closed room (relay/rooms.go)
-const forgetAfter = 30 * 24 * time.Hour
-
 // continuable is a party Continue can open again: over a relay, with its room and secret,
-// not finished, and young enough that the relay remembers the room.
-func continuable(p session, now time.Time) bool {
-	last := p.Ended
-	if last.IsZero() {
-		last = p.Started
-	}
-	return p.Mode != "direct" && p.Room != "" && p.Secret != "" && !p.Finished && now.Sub(last) < forgetAfter
+// and not finished.
+func continuable(p session) bool {
+	return p.Mode != "direct" && p.Room != "" && p.Secret != "" && !p.Finished
 }
 
 // partyFiles is how many different videos a party played.

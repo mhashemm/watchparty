@@ -13,7 +13,7 @@ assessment is kept private, out of the repo.
 ```sh
 go test -race ./relay
 docker build -f relay/Dockerfile -t watchparty-relay .     # from the REPO ROOT
-[ADDR=:8080] [DB=relay.db] [TRUST_PROXY=true] [ROOMS_PER_HOUR=10] [MAX_ROOMS=10000] [MAX_CONNS=5000] ./relay
+[ADDR=:8080] [TRUST_PROXY=true] [ROOMS_PER_HOUR=10] [MAX_ROOMS=10000] [MAX_CONNS=5000] ./relay
 ```
 
 **Env vars only, no flags.** An empty value means the default; one that doesn't parse
@@ -32,14 +32,11 @@ goes there too. Not in the release; deployed by the `deploy-relay` workflow (`de
 - **A room is its name and secret together** (`roomKey`, hashed): another secret is
   another room, so nobody can take a name from anyone, and there is no wrong secret to
   refuse. A mistyped secret lands alone in a room of its own, accepted: invites are pasted.
-- **Open rooms are memory only.** Anyone can open one: the first joiner's file defines the
-  room; it is deleted when its last member leaves. No accounts, no playback state.
-- **Closed rooms are remembered** (`rooms.go`, SQLite at `DB`): the key, file, last used
-  (opened or closed), forgotten after 30 days. Until then it reopens only for its file, so
-  a guest who arrives first with another video is refused, not the party. Anyone
-  can write there, so it is bounded: a name of `wire.MaxRoom` characters, a file of
-  `MaxFile` bytes, `maxRemembered` rows; past it a room opens and is forgotten. Pure-Go
-  `modernc.org/sqlite`: releases and the `scratch` image are `CGO_ENABLED=0`.
+- **Rooms are memory only, and nothing outlives one.** Anyone can open one: the first
+  joiner's file defines the room; it is deleted when its last member leaves, and a restart
+  loses nothing a party needs (its members redial). No accounts, no playback state, no disk.
+  Accepted: a guest back first with another video opens the room for it, and the party is
+  the one refused. Add a database with the first feature that needs one.
 - **`room` and `hostname` arrive URL-decoded**, so a newline is one `%0a` away. `hostname`
   is cleaned once at ingress, since notices echo it. `room` is the routing key, so it stays
   raw and every log site cleans it.
@@ -73,10 +70,7 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
 3. **`admit`**, under `r.mu`:
    - Existing room: another `file` → 409, free. Only a holder of the secret reaches it,
      so outsiders can't probe what a room plays.
-   - New remembered room: another file → 409.
    - New room: rate limit (429) → `MAX_ROOMS` (503) → create.
-   - The remembered row is read **before** `r.mu`, so one request never holds every room
-     up on the disk; written after `admit` and on reaping.
 4. `websocket.Accept`. On failure, `leave(name, rm, nil)` reaps a room `admit` just made,
    announcing nothing.
 5. **`add`** registers the member only once `m.conn` is set, or `broadcast` could reach
@@ -166,17 +160,12 @@ answers every `limit_conn` with one status, and a full relay must say 503, not 4
   **`.dockerignore` load-bearing** (`.bin` is most of the context).
 - `scratch` with a static `CGO_ENABLED=0` binary: no shell, libc or CA bundle, since the
   relay never dials out.
-- **Compose runs it as `UID:GID` from `relay/.env`**, the owner of `relay/data`, since a
-  file belongs to the process that makes it, not its folder; the image alone runs as root.
-  It still listens on **:80**: Docker 20.10+ allows unprivileged ports below 1024 in
-  containers. Under podman or a hardened host, use `ADDR=:8080` and `-p 80:8080`.
-- **`DB` is `/data/relay.db` on a `VOLUME`.** Compose binds **`relay/data`** there, never a
-  Docker volume, so nothing lands outside the repo; the folder is in git (`.gitkeep`) and
-  `create_host_path: false` stops compose making it as root. `.dockerignore` keeps the data
-  out of the build. SQLite's temp store is memory: `scratch` has no `/tmp`.
-- Compose: `printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > relay/.env` (also `PORT`,
-  `TRUST_PROXY`), then `docker compose -f relay/compose.yaml up -d --build`. `relay/.env` must exist and is ignored by git and Docker. `PORT` is the host port,
-  read by compose; leave `ADDR` alone there.
+- **Compose runs it as nobody** (65534); the image alone runs as root. It still listens on
+  **:80**: Docker 20.10+ allows unprivileged ports below 1024 in containers. Under podman
+  or a hardened host, use `ADDR=:8080` and `-p 80:8080`.
+- Compose: `relay/.env` holds `TRUST_PROXY` and any other variable, and `PORT`, the host
+  port, read by compose (leave `ADDR` alone there); then `docker compose -f
+  relay/compose.yaml up -d --build`. It must exist, and is ignored by git and Docker.
 
 ## Tests (`main_test.go`)
 

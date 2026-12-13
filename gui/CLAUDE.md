@@ -142,8 +142,8 @@ The look was matched to the old page row by row; these traps look like simplific
   the same party: `begin` moves its entry to the end, open again, and `Run` starts at `stopped`,
   which the node chose (with keep-open=always, the file after one it finished). So the slice
   order is the truth: never sort it. Hidden (`continuable`) for
-  peer-to-peer (a guest's saved address can change; Watch again only fills the form), a
-  `finished` party, or 30 days after it ended, when the relay has forgotten the room.
+  peer-to-peer (a guest's saved address can change; Watch again only fills the form) and a
+  `finished` party. A relay party continues however old: the relay keeps nothing.
 
 ## Self-update (`update.go`)
 

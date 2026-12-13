@@ -344,18 +344,16 @@ func TestHistoryWords(t *testing.T) {
 			t.Errorf("partyTitle(%+v, %d) = %q, want %q", c.p, c.files, got, c.want)
 		}
 	}
-	now := t0
-	ok := session{Mode: "relay", Room: "R", Secret: "S", Started: now.Add(-forgetAfter + time.Hour)}
-	if !continuable(ok, now) {
-		t.Error("a young relay party can't continue")
+	ok := session{Mode: "relay", Room: "R", Secret: "S", Started: t0.AddDate(-1, 0, 0)}
+	if !continuable(ok) {
+		t.Error("a relay party from a year ago can't continue")
 	}
 	for _, p := range []session{
-		{Mode: "direct", Room: "R", Secret: "S", Started: now},
-		{Mode: "relay", Secret: "S", Started: now},
-		{Mode: "relay", Room: "R", Secret: "S", Started: now, Finished: true},
-		{Mode: "relay", Room: "R", Secret: "S", Started: now.Add(-2 * forgetAfter), Ended: now.Add(-forgetAfter)},
+		{Mode: "direct", Room: "R", Secret: "S", Started: t0},
+		{Mode: "relay", Secret: "S", Started: t0},
+		{Mode: "relay", Room: "R", Secret: "S", Started: t0, Finished: true},
 	} {
-		if continuable(p, now) {
+		if continuable(p) {
 			t.Errorf("continuable: %+v", p)
 		}
 	}

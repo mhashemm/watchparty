@@ -122,7 +122,7 @@ func (v *view) historyTab(gtx C) D {
 // Watch again and the trash can beside both, and the videos it played below, 12dp above and
 // under, a rule last.
 func (v *view) partyRow(gtx C, p session, c *widget.Clickable, running bool) D {
-	label, style := historyButton(p, gtx.Now), bSmall
+	label, style := historyButton(p), bSmall
 	if label == "Continue" {
 		style = bContinue
 	}
@@ -279,9 +279,9 @@ func (v *view) partyLine(p session) string {
 }
 
 // historyButton is a party's way back in: Continue, Watch again, or none.
-func historyButton(p session, now time.Time) string {
+func historyButton(p session) string {
 	switch {
-	case continuable(p, now):
+	case continuable(p):
 		return "Continue"
 	case p.Mode == "direct":
 		return "Watch again"

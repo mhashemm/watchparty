@@ -29,7 +29,7 @@ const (
 // in front of it refuse a header over 8KB.
 const MaxVideo = 2048
 
-// MaxRoom (characters) and MaxFile (bytes) cap what the relay keeps on disk for a room,
+// MaxRoom (characters) and MaxFile (bytes) cap what the relay keeps and logs for a room,
 // which anyone can open: a generated room is 26 characters, a file a SHA-256 in hex.
 const (
 	MaxRoom = 64

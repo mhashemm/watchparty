@@ -558,7 +558,7 @@ def free_port():
 def launch_relay(extra=None, port=None):
     path = relay_files(port) + ".log"
     # every case opens a room of its own; the caps phase tests the limit on relays of its own
-    env = {**os.environ, "ADDR": f"127.0.0.1:{port or PORTS['relay']}", "DB": relay_files(port) + ".db", "ROOMS_PER_HOUR": "1000", **(extra or {})}
+    env = {**os.environ, "ADDR": f"127.0.0.1:{port or PORTS['relay']}", "ROOMS_PER_HOUR": "1000", **(extra or {})}
     # append: a restart in [R13] must not lose the first run's lines
     p = subprocess.Popen([RELAY_BIN], env=env, stdout=open(path, "ab"), stderr=subprocess.STDOUT)
     relays.append(p)

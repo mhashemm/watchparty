@@ -19,26 +19,19 @@ import (
 	"github.com/mhashemm/watchparty/relay/wire"
 )
 
-// newRelay remembers rooms in memory, as main requires.
 func newRelay(t *testing.T, perHour, maxRooms int, maxConns int64) *relay {
 	t.Helper()
-	rm, err := openRemembered(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { rm.db.Close() })
 	return &relay{
-		remembered: rm,
-		rooms:      map[string]*room{},
-		limiter:    newLimiter(),
-		perHour:    perHour,
-		maxRooms:   maxRooms,
-		maxConns:   maxConns,
-		byteRate:   memberRate,
-		byteBurst:  memberBurst,
-		ping:       pingInterval,
-		timeout:    writeTimeout,
-		grace:      leaveGrace,
+		rooms:     map[string]*room{},
+		limiter:   newLimiter(),
+		perHour:   perHour,
+		maxRooms:  maxRooms,
+		maxConns:  maxConns,
+		byteRate:  memberRate,
+		byteBurst: memberBurst,
+		ping:      pingInterval,
+		timeout:   writeTimeout,
+		grace:     leaveGrace,
 	}
 }
 
@@ -448,7 +441,7 @@ func TestJoinNoticesGoToTheRoomAddSaw(t *testing.T) {
 func TestAddToAReapedRoomFails(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	rm, _, _, err := r.admit("room", "room", "f", "", "ip", nil)
+	rm, _, _, err := r.admit("room", "room", "f", "", "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,12 +460,12 @@ func TestAddToAReapedRoomFails(t *testing.T) {
 func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	old, _, _, err := r.admit("room", "room", "f", "", "ip", nil)
+	old, _, _, err := r.admit("room", "room", "f", "", "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.leave("room", old, nil, true)
-	newer, _, _, err := r.admit("room", "room", "other", "", "ip", nil)
+	newer, _, _, err := r.admit("room", "room", "other", "", "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,11 +738,10 @@ func gone(t *testing.T, r *relay, roomName string) {
 }
 
 // A joiner refused for its file is told what the room plays, as its opener described it,
-// while the room is open. A remembered room is on disk, and names stay off it, so it says
-// nothing. An oversized description is refused.
+// while the room is open. An oversized description is refused.
 func TestRefusedJoinerHearsTheOpenersVideo(t *testing.T) {
 	t.Parallel()
-	r, url := onDisk(t, t.TempDir()+"/relay.db")
+	url := serve(t, newRelay(t, 100, 100, 100))
 	dialWith := func(file, video string) (*websocket.Conn, *http.Response) {
 		conn, res, _ := websocket.Dial(context.Background(), url+wire.Path+"?room=room&hostname="+asNode("a&file="+file),
 			&websocket.DialOptions{HTTPHeader: http.Header{wire.SecretHeader: {"s"}, wire.VideoHeader: {video}}})
@@ -770,83 +762,30 @@ func TestRefusedJoinerHearsTheOpenersVideo(t *testing.T) {
 		}
 	}
 	refused("open", "described")
-	host.CloseNow()
-	gone(t, r, "room")
-	refused("remembered", "")
-}
-
-// onDisk remembers rooms in db, so a second relay on it is the first one restarted.
-func onDisk(t *testing.T, db string) (*relay, string) {
-	t.Helper()
-	r := newRelay(t, 100, 100, 100)
-	var err error
-	if r.remembered, err = openRemembered(db); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.remembered.db.Close() })
-	return r, serve(t, r)
 }
 
 // Whoever comes first opens a room, and is told so; a joiner of the open room isn't. A
-// closed room reopens only for its file, across a relay restart, until it is forgotten:
-// then it opens for any.
-func TestARememberedRoomReopensOnlyForItsFile(t *testing.T) {
+// closed room is gone: the next to come opens it, for whatever file it plays.
+func TestWhoeverComesFirstOpensARoom(t *testing.T) {
 	t.Parallel()
-	db := t.TempDir() + "/relay.db"
-	r, url := onDisk(t, db)
-
-	if first, code := opened(t, url, "fresh", "s", "a&file=f"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("the first to a new room got %d, opened=%v; want an upgrade and opened", code, first)
-	}
+	r := newRelay(t, 100, 100, 100)
+	url := serve(t, r)
 	host, _ := join(t, url, "room", "s", "a&file=f")
 	if first, code := opened(t, url, "room", "s", "b&file=f"); code != http.StatusSwitchingProtocols || first {
 		t.Fatalf("a joiner of an open room got %d, opened=%v; want an upgrade, not opened", code, first)
 	}
-	// a party that ran for a month is remembered from when it closed, not opened
-	if _, err := r.remembered.db.Exec(`UPDATE remembered SET used = 0`); err != nil {
-		t.Fatal(err)
-	}
 	host.CloseNow()
 	gone(t, r, "room")
-
-	r2, url2 := onDisk(t, db)
-	if _, code := dial(t, url2, "room", "s", "b&file=other"); code != http.StatusConflict {
-		t.Fatalf("reopening with another file got %d, want 409", code)
-	}
-	if first, code := opened(t, url2, "room", "s", "b&file=f"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("reopening with its secret and file got %d, opened=%v; want an upgrade and opened", code, first)
-	}
-	gone(t, r2, "room")
-	if _, err := r2.remembered.db.Exec(`UPDATE remembered SET used = 0`); err != nil {
-		t.Fatal(err)
-	}
-	if first, code := opened(t, url2, "room", "s", "c&file=g"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("a forgotten room got %d, opened=%v; want it to open for any file", code, first)
+	if first, code := opened(t, url, "room", "s", "b&file=g"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("the first back to a closed room got %d, opened=%v; want it to open it", code, first)
 	}
 }
 
-// Anyone can open rooms, and each is kept on disk once it closes, so the relay takes a
-// bounded name and file, and keeps so many rooms: past that, a new room opens as any does
-// and is forgotten once it closes, while one already kept still reopens only for its file.
-func TestWhatTheRelayKeepsOnDiskIsBounded(t *testing.T) {
+// A room's name and file are kept with it and logged, and anyone can open rooms, so the
+// relay takes them only so long. A name is counted in characters, for any script.
+func TestARoomsNameAndFileAreBounded(t *testing.T) {
 	t.Parallel()
-	r := newRelay(t, 100, 100, 100)
-	r.remembered.max = 1
-	url := serve(t, r)
-
-	for _, name := range []string{"kept", "past"} {
-		if first, code := opened(t, url, name, "s", "a&file=f"); code != http.StatusSwitchingProtocols || !first {
-			t.Fatalf("opening %s got %d, opened=%v", name, code, first)
-		}
-		gone(t, r, name)
-	}
-	if _, code := dial(t, url, "kept", "s", "b&file=g"); code != http.StatusConflict {
-		t.Fatalf("a kept room with another file got %d, want 409", code)
-	}
-	if first, code := opened(t, url, "past", "s", "b&file=g"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("a room past the cap, reopened by another, got %d, opened=%v; want it forgotten", code, first)
-	}
-
+	url := serve(t, newRelay(t, 100, 100, 100))
 	long := strings.Repeat("ج", wire.MaxRoom)
 	for _, c := range []struct {
 		room, file string

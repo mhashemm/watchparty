@@ -192,7 +192,7 @@ func (v *view) clickable(name string) (*widget.Clickable, error) {
 			_, more := v.history.shownVideos(p)
 			return on("history", v.history.moreButton(p.Started), more != "")
 		}
-		c, err := on("history", v.history.button(p.Started), historyButton(p, time.Now()) != "")
+		c, err := on("history", v.history.button(p.Started), historyButton(p) != "")
 		if err != nil {
 			return nil, err
 		}
@@ -361,7 +361,7 @@ func (v *view) ui() map[string]any {
 	for i := len(v.parties) - 1; i >= 0; i-- {
 		x := v.parties[i]
 		shown, more := v.history.shownVideos(x)
-		r := uiParty{Title: partyTitle(x, partyFiles(x)), Line: v.partyLine(x), Button: historyButton(x, time.Now()), Videos: []string{}, More: more}
+		r := uiParty{Title: partyTitle(x, partyFiles(x)), Line: v.partyLine(x), Button: historyButton(x), Videos: []string{}, More: more}
 		for _, vid := range shown {
 			r.Videos = append(r.Videos, vid.Name+", "+v.videoWhen(vid))
 		}

@@ -114,18 +114,17 @@ type relay struct {
 	mu    sync.Mutex
 	rooms map[string]*room
 
-	limiter    *limiter
-	remembered *remembered
-	conns      atomic.Int64
-	perHour    int
-	maxRooms   int
-	maxConns   int64
-	trusted    bool
-	byteRate   rate.Limit
-	byteBurst  int
-	ping       time.Duration
-	timeout    time.Duration
-	grace      time.Duration
+	limiter   *limiter
+	conns     atomic.Int64
+	perHour   int
+	maxRooms  int
+	maxConns  int64
+	trusted   bool
+	byteRate  rate.Limit
+	byteBurst int
+	ping      time.Duration
+	timeout   time.Duration
+	grace     time.Duration
 }
 
 func (r *relay) ip(req *http.Request) string {
@@ -199,11 +198,10 @@ func roomKey(name string, secret []byte) string {
 // admit enforces the caps, cheapest first, and creates the room if it is new. It runs
 // before the upgrade, so a refused caller never becomes a websocket.
 //
-// old is the room as it was remembered: it reopens only for its file. It returns the room
-// the caller was checked against. add and leave act on it only while it is still the room
+// It returns the room the caller was checked against. add and leave act on it only while it is still the room
 // of that key: otherwise a handler slow to add could join a newer room of that key, whose
 // file it was never checked against.
-func (r *relay) admit(key, name, file, video, ip string, old *known) (*room, bool, int, error) {
+func (r *relay) admit(key, name, file, video, ip string) (*room, bool, int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -213,12 +211,6 @@ func (r *relay) admit(key, name, file, video, ip string, old *known) (*room, boo
 			return nil, false, http.StatusConflict, otherFile{rm.video}
 		}
 		return rm, false, 0, nil
-	}
-	if old != nil {
-		if old.file != file {
-			// a remembered room keeps no video: names stay off the disk
-			return nil, false, http.StatusConflict, otherFile{}
-		}
 	}
 	if !r.limiter.allow(ip, r.perHour) {
 		return nil, false, http.StatusTooManyRequests, fmt.Errorf("room creation rate limit")
@@ -309,11 +301,6 @@ func (r *relay) leave(key string, rm *room, m *member, bye bool) string {
 		m.gone = time.AfterFunc(r.grace, func() { r.notBack(key, rm, m) })
 	}
 	r.mu.Unlock()
-	if reaped {
-		if err := r.remembered.touch(key); err != nil {
-			slog.Error("remembering a room failed", "room", clean(rm.name), "err", err)
-		}
-	}
 	switch {
 	case away:
 		return "away"
@@ -417,26 +404,14 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// read before admit takes r.mu, so one request never holds every room up on the disk
 	key := roomKey(name, secret)
-	old, err := r.remembered.lookup(key)
-	if err != nil {
-		l.Error("reading remembered rooms failed", "err", err)
-		refuse(res, l, http.StatusServiceUnavailable, "relay storage failed")
-		return
-	}
-	rm, created, code, err := r.admit(key, name, file, video, ip, old)
+	rm, created, code, err := r.admit(key, name, file, video, ip)
 	if err != nil {
 		if o, ok := err.(otherFile); ok {
 			res.Header().Set(wire.VideoHeader, o.video)
 		}
 		refuse(res, l, code, err.Error())
 		return
-	}
-	if created {
-		if err := r.remembered.remember(key, file); err != nil {
-			l.Error("remembering a room failed", "err", err)
-		}
 	}
 	// the node that opened the room answers joiners with its position
 	if created {
@@ -539,13 +514,6 @@ func main() {
 		timeout:   writeTimeout,
 		grace:     leaveGrace,
 	}
-	db := env("DB", "relay.db", str)
-	var err error
-	if r.remembered, err = openRemembered(db); err != nil {
-		log.Fatalf("DB=%q: %v", db, err)
-	}
-	defer r.remembered.db.Close()
-
 	mux := http.NewServeMux()
 	mux.HandleFunc(wire.Path, r.handle)
 	s := &http.Server{

@@ -445,7 +445,7 @@ def cli_suite():
 def gui_suite():
     H, G = "winHost", "winGuest"
     print("\n=== gui: two GUIs built -H=windowsgui, each a real window ===")
-    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", DB=os.path.join(RUN, "relay-gui.db")),
+    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}"),
                              stdout=open(os.path.join(RUN, "relay-gui.log"), "wb"), stderr=subprocess.STDOUT)
     others_procs.append(relay)
     for n in (H, G):
