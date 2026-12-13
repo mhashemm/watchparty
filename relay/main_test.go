@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	url2 "net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -809,5 +810,42 @@ func TestARememberedRoomReopensOnlyWithItsSecretAndFile(t *testing.T) {
 	}
 	if first, code := opened(t, url2, "room", "other", "c&file=g"); code != http.StatusSwitchingProtocols || !first {
 		t.Fatalf("a forgotten room's name got %d, opened=%v; want anyone to open it", code, first)
+	}
+}
+
+// Anyone can open rooms, and each is kept on disk once it closes, so the relay keeps a
+// bounded name and file, and so many rooms: past that, a new room opens as any does and
+// is forgotten once it closes, while one already kept still reopens only with its secret.
+func TestWhatTheRelayKeepsOnDiskIsBounded(t *testing.T) {
+	t.Parallel()
+	r := newRelay(t, 100, 100, 100)
+	r.remembered.max = 1
+	url := serve(t, r)
+
+	for _, name := range []string{"kept", "past"} {
+		if first, code := opened(t, url, name, "s", "a&file=f"); code != http.StatusSwitchingProtocols || !first {
+			t.Fatalf("opening %s got %d, opened=%v", name, code, first)
+		}
+		gone(t, r, name)
+	}
+	if _, code := dial(t, url, "kept", "wrong", "b&file=f"); code != http.StatusForbidden {
+		t.Fatalf("a kept room with a wrong secret got %d, want 403", code)
+	}
+	if first, code := opened(t, url, "past", "other", "b&file=g"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("a room past the cap, reopened by another, got %d, opened=%v; want it forgotten", code, first)
+	}
+
+	long := strings.Repeat("ج", wire.MaxRoom)
+	for _, c := range []struct {
+		room, file string
+		want       int
+	}{
+		{url2.QueryEscape(long + "x"), "f", http.StatusBadRequest},
+		{"r", strings.Repeat("f", wire.MaxFile+1), http.StatusBadRequest},
+		{url2.QueryEscape(long), strings.Repeat("f", wire.MaxFile), http.StatusSwitchingProtocols},
+	} {
+		if _, code := dial(t, url, c.room, "s", "a&file="+c.file); code != c.want {
+			t.Fatalf("a room of %d bytes and a file of %d got %d, want %d", len(c.room), len(c.file), code, c.want)
+		}
 	}
 }

@@ -29,6 +29,13 @@ const (
 // in front of it refuse a header over 8KB.
 const MaxVideo = 2048
 
+// MaxRoom (characters) and MaxFile (bytes) cap what the relay keeps on disk for a room,
+// which anyone can open: a generated room is 26 characters, a file a SHA-256 in hex.
+const (
+	MaxRoom = 64
+	MaxFile = 64
+)
+
 // Message is every frame: the sender's hostname, its id, and its raw mpv JSON, which the
 // relay forwards without parsing. The id is one rand.Text() per party, never the session,
 // which together with the secret replaces a member. A notice the relay makes carries the

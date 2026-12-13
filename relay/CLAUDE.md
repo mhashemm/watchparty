@@ -33,7 +33,9 @@ goes there too. Not in the release; deployed by the `deploy-relay` workflow (`de
   define the room; it is deleted when its last member leaves. No accounts, no playback state.
 - **Closed rooms are remembered** (`rooms.go`, SQLite at `DB`): name, SHA-256 of the
   secret, file, last used (opened or closed), forgotten after 30 days. Until then it
-  reopens only with its secret and for its file, so nobody else takes its name. Pure-Go
+  reopens only with its secret and for its file, so nobody else takes its name. Anyone
+  can write there, so it is bounded: a name of `wire.MaxRoom` characters, a file of
+  `MaxFile` bytes, `maxRemembered` rows; past it a room opens and is forgotten. Pure-Go
   `modernc.org/sqlite`: releases and the `scratch` image are `CGO_ENABLED=0`.
 - **`room` and `hostname` arrive URL-decoded**, so a newline is one `%0a` away. `hostname`
   is cleaned once at ingress, since notices echo it. `room` is the routing key, so it stays
@@ -64,7 +66,7 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
 
 1. **Connection cap** → 503. `conns.Add(1)` then check: a `Load()` check let a whole
    burst pass before any incremented.
-2. Missing `room`, `hostname`, `id` or `session` → 400.
+2. Missing `room`, `hostname`, `id` or `session`, or a room or file too long → 400.
 3. **`admit`**, under `r.mu`:
    - Existing room: constant-time secret compare. Wrong → 403, and it costs rate-limit
      quota (429 once over). Right secret but another `file` → 409, free, and only after

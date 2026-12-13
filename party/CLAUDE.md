@@ -155,7 +155,7 @@ SIGTERM. Nothing asserts a rejected node's exit code: check by hand that a wrong
 
   | Status | Relay meaning | Node |
   |---|---|---|
-  | 400 | missing room or hostname | gives up (`errRejected`) |
+  | 400 | missing room or hostname, a room name over 64 characters | gives up (`errRejected`) |
   | 403 | wrong secret | gives up: `Run` returns `rejected by relay: …`, printed once. A wrong secret never becomes right, and retrying burns the relay's rate limit |
   | 409 | not the room creator's file | gives up, `errRejected` wrapping `server.DifferentFile` with the room's `room-video` |
   | 429, 503 | rate limit, caps | retries; the dial line starts with the status and says which, for the GUI |

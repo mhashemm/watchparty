@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/mhashemm/watchparty/mpv"
@@ -407,13 +408,18 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		refuse(res, l, http.StatusBadRequest, "room, hostname, id and session are required")
 		return
 	}
+	secret, file := []byte(req.Header.Get(wire.SecretHeader)), q.Get(wire.FileParam)
+	// both are kept on disk once the room closes
+	if utf8.RuneCountInString(name) > wire.MaxRoom || len(file) > wire.MaxFile {
+		refuse(res, l, http.StatusBadRequest, "room name or file too long")
+		return
+	}
 	video := req.Header.Get(wire.VideoHeader)
 	if len(video) > wire.MaxVideo {
 		refuse(res, l, http.StatusBadRequest, "video too long")
 		return
 	}
 
-	secret, file := []byte(req.Header.Get(wire.SecretHeader)), q.Get(wire.FileParam)
 	// read before admit takes r.mu, so one request never holds every room up on the disk
 	old, err := r.remembered.lookup(name)
 	if err != nil {
