@@ -90,7 +90,9 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
      Broadcast after `add` returned, a member joining in between got both, and a
      reconnect could be told it had joined itself.
 6. Read loop with a **4096-byte** read limit (mpv lines are tiny; the 32KB default lets
-   one member push junk to everyone).
+   one member push junk to everyone), and **32KB/s a member, 64KB at once**: a frame past
+   it waits before it is forwarded, so TCP slows the sender and nobody is cut off. A held
+   arrow key is ~12KB/s; far above it, anyone could use an open room as a free pipe.
 
 ## Fan-out and writes
 
@@ -117,6 +119,16 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
   Seeds are per process, so collisions can't be targeted. Counters saturate.
 - Counted against `ROOMS_PER_HOUR`: room creations and failed secrets. Free: joining an
   existing room, or a party of eight would use up one person's quota.
+
+## What nginx limits instead (`deploy/README.md`)
+
+The relay is public with no key, so per-IP limits are needed, and nginx in front owns the
+ones it can see: **connections per IP** (20) and **requests per IP** (30 a minute, 30 at
+once), both answered 429 so a node retries and says it is limited. They need nginx to see
+the real client, from `CF-Connecting-IP` believed only from Cloudflare's addresses; else
+every limit counts a Cloudflare server. What nginx can't tell stays here: a create or a
+wrong secret from a join (`ROOMS_PER_HOUR`), rooms, frames. `MAX_CONNS` too: one location
+answers every `limit_conn` with one status, and a full relay must say 503, not 429.
 
 ## Client IP and HTTP server
 

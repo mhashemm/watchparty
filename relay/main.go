@@ -27,6 +27,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/mhashemm/watchparty/mpv"
 	"github.com/mhashemm/watchparty/relay/wire"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -35,8 +36,12 @@ const (
 	writeTimeout = 10 * time.Second
 	// leaveGrace is how long a member whose connection dropped has to come back before the
 	// room is told it left: a leave stops the party, and most drops are back in a second
-	leaveGrace    = 10 * time.Second
-	readLimit     = 4096
+	leaveGrace = 10 * time.Second
+	readLimit  = 4096
+	// a member's bytes a second, and how many at once: a held arrow key seeks about 40
+	// times a second, ~12KB/s, and anything far above it is using the relay as a pipe
+	memberRate    = 32 << 10
+	memberBurst   = 64 << 10
 	limiterWindow = time.Hour
 
 	rows = 4
@@ -114,6 +119,8 @@ type relay struct {
 	maxRooms   int
 	maxConns   int64
 	trusted    bool
+	byteRate   rate.Limit
+	byteBurst  int
 	ping       time.Duration
 	timeout    time.Duration
 	grace      time.Duration
@@ -477,6 +484,8 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 	members, rooms := r.counts(name)
 	l.Info("joined", "replaces", replaces, "members", members, "rooms", rooms)
 
+	// over its rate, a member's next frame waits: TCP slows the sender, and nobody is cut off
+	limit := rate.NewLimiter(r.byteRate, r.byteBurst)
 	for {
 		var b []byte
 		_, b, readErr = conn.Read(c)
@@ -484,6 +493,9 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 			return
 		}
 		frames++
+		if readErr = limit.WaitN(c, len(b)); readErr != nil {
+			return
+		}
 		r.broadcast(name, m, b)
 	}
 }
@@ -511,15 +523,17 @@ func main() {
 
 	addr := env("ADDR", ":8080", str)
 	r := &relay{
-		rooms:    map[string]*room{},
-		limiter:  newLimiter(),
-		perHour:  env("ROOMS_PER_HOUR", 10, strconv.Atoi),
-		maxRooms: env("MAX_ROOMS", 10000, strconv.Atoi),
-		maxConns: int64(env("MAX_CONNS", 5000, strconv.Atoi)),
-		trusted:  env("TRUST_PROXY", false, strconv.ParseBool),
-		ping:     pingInterval,
-		timeout:  writeTimeout,
-		grace:    leaveGrace,
+		rooms:     map[string]*room{},
+		limiter:   newLimiter(),
+		perHour:   env("ROOMS_PER_HOUR", 10, strconv.Atoi),
+		maxRooms:  env("MAX_ROOMS", 10000, strconv.Atoi),
+		maxConns:  int64(env("MAX_CONNS", 5000, strconv.Atoi)),
+		trusted:   env("TRUST_PROXY", false, strconv.ParseBool),
+		byteRate:  memberRate,
+		byteBurst: memberBurst,
+		ping:      pingInterval,
+		timeout:   writeTimeout,
+		grace:     leaveGrace,
 	}
 	db := env("DB", "relay.db", str)
 	var err error

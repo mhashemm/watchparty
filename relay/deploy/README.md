@@ -52,3 +52,46 @@ gh variable set RELAY_DEPLOY_URL --body https://<host>/hooks/relay
 
 `hooks.json` is read when webhook starts: after a change to it, `sudo systemctl restart relay-deploy`.
 Its log: `journalctl -u relay-deploy`.
+
+## nginx in front of the relay
+
+The relay limits what only it can see (`relay/CLAUDE.md`); nginx limits each address's
+connections and requests. Cloudflare proxies the relay's hostname, so nginx must first
+take the client's address from `CF-Connecting-IP`, believed only from Cloudflare's own
+addresses: otherwise every limit counts a Cloudflare server, and a request straight to
+the VPS could claim any address.
+
+Cloudflare's addresses, into a file nginx includes; again whenever Cloudflare changes them:
+
+```sh
+{ curl -sf https://www.cloudflare.com/ips-v4; echo; curl -sf https://www.cloudflare.com/ips-v6; } |
+  awk 'NF {print "set_real_ip_from " $1 ";"}' | sudo tee /etc/nginx/cloudflare-ips.conf >/dev/null
+```
+
+In the `http` block:
+
+```nginx
+limit_conn_zone $binary_remote_addr zone=relayconn:10m;
+limit_req_zone  $binary_remote_addr zone=relayreq:10m rate=30r/m;
+```
+
+In the relay's `server` block, and its `location`:
+
+```nginx
+include /etc/nginx/cloudflare-ips.conf;
+real_ip_header CF-Connecting-IP;
+
+location / {
+    limit_conn relayconn 20;
+    limit_req zone=relayreq burst=30 nodelay;
+    # 429: the node retries and says it is limited; 503 means the relay is full
+    limit_conn_status 429;
+    limit_req_status 429;
+    # the address real_ip found, which the relay reads with TRUST_PROXY=true
+    proxy_set_header X-Forwarded-For $remote_addr;
+    # … the existing proxy_pass and websocket headers
+}
+```
+
+`sudo nginx -t && sudo systemctl reload nginx`, then the relay's log should show clients'
+addresses, not Cloudflare's: `docker logs --since 1h <container> 2>&1 | grep -o '"ip":"[^"]*"' | sort | uniq -c`.

@@ -33,6 +33,8 @@ func newRelay(t *testing.T, perHour, maxRooms int, maxConns int64) *relay {
 		perHour:    perHour,
 		maxRooms:   maxRooms,
 		maxConns:   maxConns,
+		byteRate:   memberRate,
+		byteBurst:  memberBurst,
 		ping:       pingInterval,
 		timeout:    writeTimeout,
 		grace:      leaveGrace,
@@ -163,6 +165,51 @@ func recvEvent(t *testing.T, conn *websocket.Conn, timeout time.Duration) (wire.
 			continue // join/leave notice
 		}
 		return m, true
+	}
+}
+
+// A member over its byte rate is slowed, not cut off: each frame past the burst waits its
+// share of the rate, so the relay is no pipe. A frame can't come early, so the lower bound
+// is safe at any speed.
+func TestAMembersFramesAreSpacedByItsRate(t *testing.T) {
+	t.Parallel()
+	r := newRelay(t, 10, 10, 10)
+	r.byteRate, r.byteBurst = 80<<10, readLimit
+	url := serve(t, r)
+	a, _ := join(t, url, "room", "s", "a")
+	b, _ := join(t, url, "room", "s", "b")
+
+	frame := []byte(strings.Repeat("x", readLimit))
+	start := time.Now()
+	for range 3 {
+		if err := a.Write(context.Background(), websocket.MessageText, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for got := 0; got < 3; {
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, msg, err := b.Read(c)
+		cancel()
+		if err != nil {
+			t.Fatalf("after %d frames: %v", got, err)
+		}
+		// b's notice that a is here comes first
+		if len(msg) == readLimit {
+			got++
+		}
+	}
+	// the burst takes the first; the others wait 4096 bytes at 80KB/s each, 50ms
+	if took := time.Since(start); took < 90*time.Millisecond {
+		t.Fatalf("three full frames arrived in %s, want the rate to space them 100ms", took)
+	}
+	// still a member: a frame within the rate goes through
+	if err := a.Write(context.Background(), websocket.MessageText, []byte("small")); err != nil {
+		t.Fatal(err)
+	}
+	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, msg, err := b.Read(c); err != nil || string(msg) != "small" {
+		t.Fatalf("after the fast frames, a's next one: %q, %v", msg, err)
 	}
 }
 
