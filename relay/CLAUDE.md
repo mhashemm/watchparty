@@ -124,9 +124,9 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
 
 The relay is public with no key, so per-IP limits are needed, and nginx in front owns the
 ones it can see: **connections per IP** (20) and **requests per IP** (30 a minute, 30 at
-once), both answered 429 so a node retries and says it is limited. They need nginx to see
-the real client, from `CF-Connecting-IP` believed only from Cloudflare's addresses; else
-every limit counts a Cloudflare server. What nginx can't tell stays here: a create or a
+once), both answered 429 so a node retries and says it is limited. They are keyed on
+`CF-Connecting-IP`, the client, since nginx answers only Cloudflare; on the peer's address
+they would count a Cloudflare server. What nginx can't tell stays here: a create or a
 wrong secret from a join (`ROOMS_PER_HOUR`), rooms, frames. `MAX_CONNS` too: one location
 answers every `limit_conn` with one status, and a full relay must say 503, not 429.
 

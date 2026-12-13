@@ -55,43 +55,51 @@ Its log: `journalctl -u relay-deploy`.
 
 ## nginx in front of the relay
 
-The relay limits what only it can see (`relay/CLAUDE.md`); nginx limits each address's
-connections and requests. Cloudflare proxies the relay's hostname, so nginx must first
-take the client's address from `CF-Connecting-IP`, believed only from Cloudflare's own
-addresses: otherwise every limit counts a Cloudflare server, and a request straight to
-the VPS could claim any address.
-
-Cloudflare's addresses, into a file nginx includes; again whenever Cloudflare changes them:
-
-```sh
-{ curl -sf https://www.cloudflare.com/ips-v4; echo; curl -sf https://www.cloudflare.com/ips-v6; } |
-  awk 'NF {print "set_real_ip_from " $1 ";"}' | sudo tee /etc/nginx/cloudflare-ips.conf >/dev/null
-```
+Cloudflare proxies the relay's hostname, and nginx answers only Cloudflare's addresses.
+So `CF-Connecting-IP`, which Cloudflare sets, is the client's address: the relay reads it
+as `X-Forwarded-For` (`TRUST_PROXY=true`), and nginx's per-address limits are keyed on it.
+Keyed on `$binary_remote_addr`, they would count a Cloudflare server, shared by everyone
+it carries. **Don't add `real_ip`:** it rewrites `$remote_addr` before the check below,
+which would then refuse everyone. The relay limits what only it can see (`relay/CLAUDE.md`).
 
 In the `http` block:
 
 ```nginx
-limit_conn_zone $binary_remote_addr zone=relayconn:10m;
-limit_req_zone  $binary_remote_addr zone=relayreq:10m rate=30r/m;
+# as https://www.cloudflare.com/ips/ lists them; compare now and then
+geo $remote_addr $from_cloudflare {
+    default 0;
+    173.245.48.0/20 1;
+    # … one line per range, v4 and v6
+}
+limit_conn_zone $http_cf_connecting_ip zone=relayconns:10m;
+limit_req_zone  $http_cf_connecting_ip zone=relayreqs:10m rate=30r/m;
 ```
 
-In the relay's `server` block, and its `location`:
+In the relay's `server` block. The check runs before the limits, so a request that
+doesn't come through Cloudflare never reaches them:
 
 ```nginx
-include /etc/nginx/cloudflare-ips.conf;
-real_ip_header CF-Connecting-IP;
-
+if ($from_cloudflare = 0) {
+    return 403;
+}
 location / {
-    limit_conn relayconn 20;
-    limit_req zone=relayreq burst=30 nodelay;
+    limit_conn relayconns 20;
+    limit_req zone=relayreqs burst=30 nodelay;
     # 429: the node retries and says it is limited; 503 means the relay is full
     limit_conn_status 429;
     limit_req_status 429;
-    # the address real_ip found, which the relay reads with TRUST_PROXY=true
-    proxy_set_header X-Forwarded-For $remote_addr;
-    # … the existing proxy_pass and websocket headers
+    proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+    # … proxy_pass, the websocket headers, long read and send timeouts
 }
 ```
 
-`sudo nginx -t && sudo systemctl reload nginx`, then the relay's log should show clients'
-addresses, not Cloudflare's: `docker logs --since 1h <container> 2>&1 | grep -o '"ip":"[^"]*"' | sort | uniq -c`.
+Each websocket holds two of a worker's `worker_connections`, the client's and the relay's.
+
+Compare the ranges with Cloudflare's (no output means the same):
+
+```sh
+diff <(sudo nginx -T 2>/dev/null | sed -n '/geo \$remote_addr \$from_cloudflare/,/}/p' | awk '$2 == "1;" {print $1}' | sort) \
+     <({ curl -sf https://www.cloudflare.com/ips-v4; echo; curl -sf https://www.cloudflare.com/ips-v6; } | awk NF | sort)
+```
+
+`sudo nginx -t && sudo systemctl reload nginx`.
