@@ -286,7 +286,7 @@ func TestDiagnoses(t *testing.T) {
 	}{
 		{"rejected by relay: not the same file", false, "Diagnosis: your video is not the same file as the party's. Pick the same video and start again. If the party is watching a whole folder, tick the box under File."},
 		{"rejected by relay: not the same file", true, "Diagnosis: this folder doesn't match the party's. Everyone needs the same videos in the same order, with the box ticked."},
-		{"rejected by relay: wrong secret", false, "Diagnosis: the relay rejected this room or secret. Check the invite and start again."},
+		{"rejected by relay: 400 Bad Request; check -room", false, "Diagnosis: the relay rejected this room. Check the invite, or keep a room's name to 64 characters, and start again."},
 		{`exec: "mpv": executable file not found in $PATH`, false, "Diagnosis: mpv isn't installed, or this app can't find it. Install mpv, or choose mpv on the Settings page."},
 		{"the disk is full", false, "Diagnosis: the disk is full. The patient chart below has the details."},
 	} {

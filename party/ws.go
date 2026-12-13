@@ -65,8 +65,8 @@ func (r *relayConn) dial(c context.Context) (*websocket.Conn, error) {
 	})
 	if err != nil && res != nil {
 		switch res.StatusCode {
-		case http.StatusForbidden, http.StatusBadRequest:
-			return nil, fmt.Errorf("%w: %s; check -room and -secret", errRejected, res.Status)
+		case http.StatusBadRequest:
+			return nil, fmt.Errorf("%w: %s; check -room", errRejected, res.Status)
 		case http.StatusConflict:
 			return nil, fmt.Errorf("%w: %s: %w", errRejected, res.Status, &server.DifferentFile{Video: res.Header.Get(wire.VideoHeader)})
 		// both clear by themselves, so the node keeps retrying; the status comes first for the GUI

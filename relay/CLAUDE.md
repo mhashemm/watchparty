@@ -29,11 +29,14 @@ goes there too. Not in the release; deployed by the `deploy-relay` workflow (`de
 - **Dumb fan-out.** Frames are forwarded as opaque bytes and never sent back to their
   sender, so the relay needs no counters and never parses playback. It only synthesizes
   notices, as `show-text` events (so it imports `mpv`).
-- **Open rooms are memory only.** Anyone can open one: the first joiner's secret and file
-  define the room; it is deleted when its last member leaves. No accounts, no playback state.
-- **Closed rooms are remembered** (`rooms.go`, SQLite at `DB`): name, SHA-256 of the
-  secret, file, last used (opened or closed), forgotten after 30 days. Until then it
-  reopens only with its secret and for its file, so nobody else takes its name. Anyone
+- **A room is its name and secret together** (`roomKey`, hashed): another secret is
+  another room, so nobody can take a name from anyone, and there is no wrong secret to
+  refuse. A mistyped secret lands alone in a room of its own, accepted: invites are pasted.
+- **Open rooms are memory only.** Anyone can open one: the first joiner's file defines the
+  room; it is deleted when its last member leaves. No accounts, no playback state.
+- **Closed rooms are remembered** (`rooms.go`, SQLite at `DB`): the key, file, last used
+  (opened or closed), forgotten after 30 days. Until then it reopens only for its file, so
+  a guest who arrives first with another video is refused, not the party. Anyone
   can write there, so it is bounded: a name of `wire.MaxRoom` characters, a file of
   `MaxFile` bytes, `maxRemembered` rows; past it a room opens and is forgotten. Pure-Go
   `modernc.org/sqlite`: releases and the `scratch` image are `CGO_ENABLED=0`.
@@ -68,11 +71,9 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
    burst pass before any incremented.
 2. Missing `room`, `hostname`, `id` or `session`, or a room or file too long → 400.
 3. **`admit`**, under `r.mu`:
-   - Existing room: constant-time secret compare. Wrong → 403, and it costs rate-limit
-     quota (429 once over). Right secret but another `file` → 409, free, and only after
-     the secret, so outsiders can't probe what a room plays.
-   - New remembered room: secret hash (403, costing quota like any wrong secret), then
-     file (409).
+   - Existing room: another `file` → 409, free. Only a holder of the secret reaches it,
+     so outsiders can't probe what a room plays.
+   - New remembered room: another file → 409.
    - New room: rate limit (429) → `MAX_ROOMS` (503) → create.
    - The remembered row is read **before** `r.mu`, so one request never holds every room
      up on the disk; written after `admit` and on reaping.
@@ -82,8 +83,8 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
    a nil conn.
    - **Not the room `admit` returned** (its last member left between this `admit` and `add`):
      close with `StatusTryAgainLater`, and the node redials through `admit`. `add` and `leave`
-     compare the room, not the name: a slow handler joined a newer room of that name, never
-     checked against its secret, and its leave reaped it before its opener was in.
+     compare the room, not the key: a slow handler joined a newer room of that key, never
+     checked against its file, and its leave reaped it before its opener was in.
    - **Same `session` already there:** swap it in and `CloseNow` the old one,
      with no "has joined", and the old one's `leave` sends no "has left". Keyed on
      session, not hostname: two machines with one hostname kicked each other out.
@@ -119,8 +120,9 @@ So a flood is refused before anything is allocated, and nobody who fails is upgr
 - It over-counts on collision and never under-counts, so an attacker can't collide into
   extra quota; the cost is a rare false rejection (~1e-8 at 10k addresses an hour).
   Seeds are per process, so collisions can't be targeted. Counters saturate.
-- Counted against `ROOMS_PER_HOUR`: room creations and failed secrets. Free: joining an
-  existing room, or a party of eight would use up one person's quota.
+- Counted against `ROOMS_PER_HOUR`: room creations, so guessing secrets too, as each guess
+  opens a room. Free: joining an existing room, or a party of eight would use up one
+  person's quota.
 
 ## What nginx limits instead (`deploy/README.md`)
 
@@ -128,8 +130,8 @@ The relay is public with no key, so per-IP limits are needed, and nginx in front
 ones it can see: **connections per IP** (20) and **requests per IP** (30 a minute, 30 at
 once), both answered 429 so a node retries and says it is limited. They are keyed on
 `CF-Connecting-IP`, the client, since nginx answers only Cloudflare; on the peer's address
-they would count a Cloudflare server. What nginx can't tell stays here: a create or a
-wrong secret from a join (`ROOMS_PER_HOUR`), rooms, frames. `MAX_CONNS` too: one location
+they would count a Cloudflare server. What nginx can't tell stays here: a create from a
+join (`ROOMS_PER_HOUR`), rooms, frames. `MAX_CONNS` too: one location
 answers every `limit_conn` with one status, and a full relay must say 503, not 429.
 
 ## Client IP and HTTP server

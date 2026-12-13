@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"hash/maphash"
@@ -99,8 +99,9 @@ type member struct {
 }
 
 type room struct {
-	secret []byte
-	file   string
+	// name is what members call it, for the log; the relay knows it by its key
+	name string
+	file string
 	// video is the opener's, for a refused joiner (wire.VideoHeader)
 	video   string
 	members map[*member]struct{}
@@ -160,9 +161,9 @@ func notice(m *member, text string) []byte {
 	return b
 }
 
-func (r *relay) broadcast(name string, from *member, b []byte) {
+func (r *relay) broadcast(key string, from *member, b []byte) {
 	r.mu.Lock()
-	rm, ok := r.rooms[name]
+	rm, ok := r.rooms[key]
 	if !ok {
 		r.mu.Unlock()
 		return
@@ -184,40 +185,36 @@ func (r *relay) broadcast(name string, from *member, b []byte) {
 	}
 }
 
+// roomKey is how the relay knows a room: its name and secret together, so a name someone
+// else holds is never taken from anyone, and a wrong secret is another room. Hashed, so
+// finding a room says nothing about a secret, and the disk keeps neither.
+func roomKey(name string, secret []byte) string {
+	h := sha256.New()
+	binary.Write(h, binary.BigEndian, uint32(len(name)))
+	h.Write([]byte(name))
+	h.Write(secret)
+	return string(h.Sum(nil))
+}
+
 // admit enforces the caps, cheapest first, and creates the room if it is new. It runs
 // before the upgrade, so a refused caller never becomes a websocket.
 //
-// old is the room as it was remembered: it reopens only with its secret and for its file.
-// It returns the room the caller was checked against. add and leave act on it only while it
-// is still the room of that name: otherwise a handler slow to add could join a newer room
-// of that name, whose secret and file it was never checked against.
-func (r *relay) admit(name string, secret []byte, file, video, ip string, old *known) (*room, bool, int, error) {
+// old is the room as it was remembered: it reopens only for its file. It returns the room
+// the caller was checked against. add and leave act on it only while it is still the room
+// of that key: otherwise a handler slow to add could join a newer room of that key, whose
+// file it was never checked against.
+func (r *relay) admit(key, name, file, video, ip string, old *known) (*room, bool, int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	rm, exists := r.rooms[name]
+	rm, exists := r.rooms[key]
 	if exists {
-		if subtle.ConstantTimeCompare(rm.secret, secret) != 1 {
-			// a wrong secret is the only lock on the door, so grind attempts cost
-			// quota and eventually stop being answered at all
-			if !r.limiter.allow(ip, r.perHour) {
-				return nil, false, http.StatusTooManyRequests, fmt.Errorf("too many failed attempts")
-			}
-			return nil, false, http.StatusForbidden, fmt.Errorf("bad secret")
-		}
 		if rm.file != file {
 			return nil, false, http.StatusConflict, otherFile{rm.video}
 		}
 		return rm, false, 0, nil
 	}
 	if old != nil {
-		sum := sha256.Sum256(secret)
-		if subtle.ConstantTimeCompare(old.secret[:], sum[:]) != 1 {
-			if !r.limiter.allow(ip, r.perHour) {
-				return nil, false, http.StatusTooManyRequests, fmt.Errorf("too many failed attempts")
-			}
-			return nil, false, http.StatusForbidden, fmt.Errorf("bad secret")
-		}
 		if old.file != file {
 			// a remembered room keeps no video: names stay off the disk
 			return nil, false, http.StatusConflict, otherFile{}
@@ -229,8 +226,8 @@ func (r *relay) admit(name string, secret []byte, file, video, ip string, old *k
 	if len(r.rooms) >= r.maxRooms {
 		return nil, false, http.StatusServiceUnavailable, fmt.Errorf("relay is full")
 	}
-	rm = &room{secret: secret, file: file, video: video, members: map[*member]struct{}{}, away: map[string]*member{}}
-	r.rooms[name] = rm
+	rm = &room{name: name, file: file, video: video, members: map[*member]struct{}{}, away: map[string]*member{}}
+	r.rooms[key] = rm
 	return rm, true, 0, nil
 }
 
@@ -244,10 +241,10 @@ func (otherFile) Error() string { return "not the same file" }
 // false if rm, the room m was admitted to, was reaped after admit. The notices are queued
 // under the same lock, so "has joined" reaches exactly the members m found, and those are
 // the ones m is told it is connected to.
-func (r *relay) add(name string, rm *room, m *member) (*member, bool) {
+func (r *relay) add(key string, rm *room, m *member) (*member, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.rooms[name] != rm {
+	if r.rooms[key] != rm {
 		return nil, false
 	}
 	var stale *member
@@ -288,9 +285,9 @@ func queue(m *member, b []byte) {
 // only if it isn't back within the grace, as most drops come back in a second and a leave
 // stops the party. It returns what became of m: "left", "away" or "replaced by its
 // reconnect".
-func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
+func (r *relay) leave(key string, rm *room, m *member, bye bool) string {
 	r.mu.Lock()
-	if r.rooms[name] != rm {
+	if r.rooms[key] != rm {
 		r.mu.Unlock()
 		return replaced
 	}
@@ -299,7 +296,7 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 	reaped := len(rm.members) == 0
 	away := present && !reaped && !bye
 	if reaped {
-		delete(r.rooms, name)
+		delete(r.rooms, key)
 		for _, a := range rm.away {
 			a.gone.Stop()
 		}
@@ -309,19 +306,19 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 			old.gone.Stop()
 		}
 		rm.away[m.session] = m
-		m.gone = time.AfterFunc(r.grace, func() { r.notBack(name, rm, m) })
+		m.gone = time.AfterFunc(r.grace, func() { r.notBack(key, rm, m) })
 	}
 	r.mu.Unlock()
 	if reaped {
-		if err := r.remembered.touch(name); err != nil {
-			slog.Error("remembering a room failed", "room", clean(name), "err", err)
+		if err := r.remembered.touch(key); err != nil {
+			slog.Error("remembering a room failed", "room", clean(rm.name), "err", err)
 		}
 	}
 	switch {
 	case away:
 		return "away"
 	case present:
-		r.broadcast(name, m, notice(m, m.hostname+mpv.HasLeft))
+		r.broadcast(key, m, notice(m, m.hostname+mpv.HasLeft))
 		return "left"
 	}
 	return replaced
@@ -330,23 +327,23 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 const replaced = "replaced by its reconnect"
 
 // notBack tells the room that m, away for the whole grace, left.
-func (r *relay) notBack(name string, rm *room, m *member) {
+func (r *relay) notBack(key string, rm *room, m *member) {
 	r.mu.Lock()
-	still := r.rooms[name] == rm && rm.away[m.session] == m
+	still := r.rooms[key] == rm && rm.away[m.session] == m
 	if still {
 		delete(rm.away, m.session)
 	}
 	r.mu.Unlock()
 	if still {
-		r.broadcast(name, m, notice(m, m.hostname+mpv.HasLeft))
+		r.broadcast(key, m, notice(m, m.hostname+mpv.HasLeft))
 		m.log.Info("not back", "seconds", int(r.grace.Seconds()))
 	}
 }
 
-func (r *relay) counts(name string) (members, rooms int) {
+func (r *relay) counts(key string) (members, rooms int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if rm, ok := r.rooms[name]; ok {
+	if rm, ok := r.rooms[key]; ok {
 		members = len(rm.members)
 	}
 	return members, len(r.rooms)
@@ -421,13 +418,14 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 	}
 
 	// read before admit takes r.mu, so one request never holds every room up on the disk
-	old, err := r.remembered.lookup(name)
+	key := roomKey(name, secret)
+	old, err := r.remembered.lookup(key)
 	if err != nil {
 		l.Error("reading remembered rooms failed", "err", err)
 		refuse(res, l, http.StatusServiceUnavailable, "relay storage failed")
 		return
 	}
-	rm, created, code, err := r.admit(name, secret, file, video, ip, old)
+	rm, created, code, err := r.admit(key, name, file, video, ip, old)
 	if err != nil {
 		if o, ok := err.(otherFile); ok {
 			res.Header().Set(wire.VideoHeader, o.video)
@@ -436,7 +434,7 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if created {
-		if err := r.remembered.remember(name, secret, file); err != nil {
+		if err := r.remembered.remember(key, file); err != nil {
 			l.Error("remembering a room failed", "err", err)
 		}
 	}
@@ -445,23 +443,23 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		res.Header().Set(wire.OpenedHeader, "yes")
 	}
 	m := &member{id: id, hostname: hostname, from: from, session: session, ch: make(chan []byte, sendBuffer), log: l}
-	r.serve(res, req, name, rm, m)
+	r.serve(res, req, key, rm, m)
 }
 
 // serve runs an admitted member's connection: it joins the room, and every frame it reads
 // goes to the others until it leaves.
-func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, rm *room, m *member) {
+func (r *relay) serve(res http.ResponseWriter, req *http.Request, key string, rm *room, m *member) {
 	l := m.log
 	conn, err := websocket.Accept(res, req, nil)
 	if err != nil {
 		// admit may have just created the room; drop it again if it is still empty
-		r.leave(name, rm, nil, true)
+		r.leave(key, rm, nil, true)
 		l.Info("upgrade failed", "err", err)
 		return
 	}
 	conn.SetReadLimit(readLimit)
 	m.conn = conn
-	stale, ok := r.add(name, rm, m)
+	stale, ok := r.add(key, rm, m)
 	if !ok {
 		// the redial goes through admit again, which recreates the room
 		l.Info("room closed before the join landed, sent back to redial")
@@ -481,13 +479,13 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 		cancel()
 		conn.CloseNow()
 		// a node that ends its party says goodbye; a connection that just died doesn't
-		msg := r.leave(name, rm, m, websocket.CloseStatus(readErr) == websocket.StatusNormalClosure)
-		members, rooms := r.counts(name)
+		msg := r.leave(key, rm, m, websocket.CloseStatus(readErr) == websocket.StatusNormalClosure)
+		members, rooms := r.counts(key)
 		l.Info(msg, "seconds", int(time.Since(start).Seconds()), "frames", frames, "reason", readErr, "members", members, "rooms", rooms)
 	}()
 
 	go r.write(c, m)
-	members, rooms := r.counts(name)
+	members, rooms := r.counts(key)
 	l.Info("joined", "replaces", replaces, "members", members, "rooms", rooms)
 
 	// over its rate, a member's next frame waits: TCP slows the sender, and nobody is cut off
@@ -502,7 +500,7 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 		if readErr = limit.WaitN(c, len(b)); readErr != nil {
 			return
 		}
-		r.broadcast(name, m, b)
+		r.broadcast(key, m, b)
 	}
 }
 

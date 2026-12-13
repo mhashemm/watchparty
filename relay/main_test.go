@@ -59,10 +59,13 @@ func serve(t *testing.T, r *relay) string {
 func members(r *relay, roomName string) []*member {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if rm, ok := r.rooms[roomName]; ok {
-		return slices.Collect(maps.Keys(rm.members))
+	var all []*member
+	for _, rm := range r.rooms {
+		if rm.name == roomName {
+			all = slices.AppendSeq(all, maps.Keys(rm.members))
+		}
 	}
-	return nil
+	return all
 }
 
 // join returns once the relay has registered the member, not just once the
@@ -370,7 +373,7 @@ func TestARoomClosingForgetsWhoIsAway(t *testing.T) {
 	b.CloseNow()
 	eventually(t, "the drop never reached the relay", func() bool { return r.conns.Load() == 1 })
 	r.mu.Lock()
-	gone := r.rooms["room"].away["x"].gone
+	gone := r.rooms[roomKey("room", []byte("s"))].away["x"].gone
 	r.mu.Unlock()
 	a.Close(websocket.StatusNormalClosure, "bye")
 	eventually(t, "the room never closed", func() bool {
@@ -445,7 +448,7 @@ func TestJoinNoticesGoToTheRoomAddSaw(t *testing.T) {
 func TestAddToAReapedRoomFails(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	rm, _, _, err := r.admit("room", []byte("s"), "f", "", "ip", nil)
+	rm, _, _, err := r.admit("room", "room", "f", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,18 +462,17 @@ func TestAddToAReapedRoomFails(t *testing.T) {
 }
 
 // A joiner's handler can be slow between admit and add, long enough for its room to close
-// and someone to open a newer one of that name. The joiner was checked against the old
-// room's secret and file, so it must not join the newer one, nor reap it while its opener
-// isn't in yet.
+// and someone to open a newer one of that key. The joiner was checked against the old
+// room's file, so it must not join the newer one, nor reap it while its opener isn't in yet.
 func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 10, 10, 10)
-	old, _, _, err := r.admit("room", []byte("old secret"), "f", "", "ip", nil)
+	old, _, _, err := r.admit("room", "room", "f", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.leave("room", old, nil, true)
-	newer, _, _, err := r.admit("room", []byte("new secret"), "other", "", "ip", nil)
+	newer, _, _, err := r.admit("room", "room", "other", "", "ip", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,16 +489,31 @@ func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 	}
 }
 
-func TestWrongSecretIsRejected(t *testing.T) {
+// A room is its name and secret together, so nobody can take a name from anyone: another
+// secret opens another room, and neither hears the other.
+func TestAnotherSecretIsAnotherRoom(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 100, 10, 10))
-	join(t, url, "room", "right", "a")
-
-	if _, code := join(t, url, "room", "wrong", "b"); code != http.StatusForbidden {
-		t.Fatalf("wrong secret got %d, want 403", code)
+	a, _ := join(t, url, "room", "right", "a")
+	if first, code := opened(t, url, "room", "wrong", "b"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("another secret got %d, opened=%v; want a room of its own", code, first)
 	}
-	if _, code := join(t, url, "room", "right", "b"); code != http.StatusSwitchingProtocols {
-		t.Fatalf("right secret got %d, want an upgrade", code)
+	b, _ := join(t, url, "room", "wrong", "b")
+	d, _ := join(t, url, "room", "wrong", "d")
+	c, _ := join(t, url, "room", "right", "c")
+
+	// b's read loop forwards one frame after another: once d has the second, the first
+	// has gone wherever it would go, so it would reach a before c's mark
+	mark(t, b, "b")
+	mark(t, b, "b2")
+	for _, want := range []string{"b", "b2"} {
+		if got, ok := recvEvent(t, d, 2*time.Second); !ok || got.Hostname != want {
+			t.Fatalf("d got %+v, want %s's mark", got, want)
+		}
+	}
+	mark(t, c, "c")
+	if got, ok := recvEvent(t, a, 2*time.Second); !ok || got.Hostname != "c" {
+		t.Fatalf("a heard %+v first, want c's mark: nothing from the other room", got)
 	}
 }
 
@@ -539,14 +556,15 @@ func TestOnlyRoomCreationIsRateLimited(t *testing.T) {
 	}
 }
 
+// Guessing a secret is opening rooms, which costs quota.
 func TestSecretGrindingIsRateLimited(t *testing.T) {
 	t.Parallel()
 	url := serve(t, newRelay(t, 3, 100, 100))
 	join(t, url, "room", "right", "a")
 
 	codes := map[int]int{}
-	for range 10 {
-		_, code := join(t, url, "room", "wrong", "b")
+	for i := range 10 {
+		_, code := join(t, url, "room", "guess"+strconv.Itoa(i), "b")
 		codes[code]++
 	}
 	if codes[http.StatusTooManyRequests] == 0 {
@@ -722,8 +740,7 @@ func gone(t *testing.T, r *relay, roomName string) {
 	eventually(t, roomName+" was never reaped", func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		_, ok := r.rooms[roomName]
-		return !ok
+		return !slices.ContainsFunc(slices.Collect(maps.Values(r.rooms)), func(rm *room) bool { return rm.name == roomName })
 	})
 }
 
@@ -771,9 +788,9 @@ func onDisk(t *testing.T, db string) (*relay, string) {
 }
 
 // Whoever comes first opens a room, and is told so; a joiner of the open room isn't. A
-// closed room reopens only with its secret and for its file, across a relay restart, until
-// it is forgotten: then anyone can take the name.
-func TestARememberedRoomReopensOnlyWithItsSecretAndFile(t *testing.T) {
+// closed room reopens only for its file, across a relay restart, until it is forgotten:
+// then it opens for any.
+func TestARememberedRoomReopensOnlyForItsFile(t *testing.T) {
 	t.Parallel()
 	db := t.TempDir() + "/relay.db"
 	r, url := onDisk(t, db)
@@ -786,36 +803,31 @@ func TestARememberedRoomReopensOnlyWithItsSecretAndFile(t *testing.T) {
 		t.Fatalf("a joiner of an open room got %d, opened=%v; want an upgrade, not opened", code, first)
 	}
 	// a party that ran for a month is remembered from when it closed, not opened
-	if _, err := r.remembered.db.Exec(`UPDATE rooms SET used = 0`); err != nil {
+	if _, err := r.remembered.db.Exec(`UPDATE remembered SET used = 0`); err != nil {
 		t.Fatal(err)
 	}
 	host.CloseNow()
 	gone(t, r, "room")
 
 	r2, url2 := onDisk(t, db)
-	for _, c := range []struct {
-		secret, file string
-		want         int
-	}{{"wrong", "f", http.StatusForbidden}, {"s", "other", http.StatusConflict}} {
-		if _, code := dial(t, url2, "room", c.secret, "b&file="+c.file); code != c.want {
-			t.Fatalf("reopening with secret %q file %q got %d, want %d", c.secret, c.file, code, c.want)
-		}
+	if _, code := dial(t, url2, "room", "s", "b&file=other"); code != http.StatusConflict {
+		t.Fatalf("reopening with another file got %d, want 409", code)
 	}
 	if first, code := opened(t, url2, "room", "s", "b&file=f"); code != http.StatusSwitchingProtocols || !first {
 		t.Fatalf("reopening with its secret and file got %d, opened=%v; want an upgrade and opened", code, first)
 	}
 	gone(t, r2, "room")
-	if _, err := r2.remembered.db.Exec(`UPDATE rooms SET used = 0`); err != nil {
+	if _, err := r2.remembered.db.Exec(`UPDATE remembered SET used = 0`); err != nil {
 		t.Fatal(err)
 	}
-	if first, code := opened(t, url2, "room", "other", "c&file=g"); code != http.StatusSwitchingProtocols || !first {
-		t.Fatalf("a forgotten room's name got %d, opened=%v; want anyone to open it", code, first)
+	if first, code := opened(t, url2, "room", "s", "c&file=g"); code != http.StatusSwitchingProtocols || !first {
+		t.Fatalf("a forgotten room got %d, opened=%v; want it to open for any file", code, first)
 	}
 }
 
-// Anyone can open rooms, and each is kept on disk once it closes, so the relay keeps a
-// bounded name and file, and so many rooms: past that, a new room opens as any does and
-// is forgotten once it closes, while one already kept still reopens only with its secret.
+// Anyone can open rooms, and each is kept on disk once it closes, so the relay takes a
+// bounded name and file, and keeps so many rooms: past that, a new room opens as any does
+// and is forgotten once it closes, while one already kept still reopens only for its file.
 func TestWhatTheRelayKeepsOnDiskIsBounded(t *testing.T) {
 	t.Parallel()
 	r := newRelay(t, 100, 100, 100)
@@ -828,10 +840,10 @@ func TestWhatTheRelayKeepsOnDiskIsBounded(t *testing.T) {
 		}
 		gone(t, r, name)
 	}
-	if _, code := dial(t, url, "kept", "wrong", "b&file=f"); code != http.StatusForbidden {
-		t.Fatalf("a kept room with a wrong secret got %d, want 403", code)
+	if _, code := dial(t, url, "kept", "s", "b&file=g"); code != http.StatusConflict {
+		t.Fatalf("a kept room with another file got %d, want 409", code)
 	}
-	if first, code := opened(t, url, "past", "other", "b&file=g"); code != http.StatusSwitchingProtocols || !first {
+	if first, code := opened(t, url, "past", "s", "b&file=g"); code != http.StatusSwitchingProtocols || !first {
 		t.Fatalf("a room past the cap, reopened by another, got %d, opened=%v; want it forgotten", code, first)
 	}
 

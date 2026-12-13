@@ -276,15 +276,12 @@ def gui_suite():
         ok("it says mpv isn't installed", status(G).startswith("Diagnosis: mpv isn't installed"), status(G))
         ok("in red, with the chart open", ui(G)["bad"] and ui(G)["chart"]["open"])
 
-    @case("[G17] a wrong secret, and a different file, are diagnosed")
+    @case("[G17] a different file is diagnosed")
     def _():
         with party("g17", 1):
             G = gui("g17Guest")
-            start(G, hostname=G, file=MEDIA, room="g17", secret="wrong" + SECRET)
-            until(lambda: status(G).startswith("Diagnosis"), BOOT)
-            ok("the relay rejected the secret", status(G) == "Diagnosis: the relay rejected this room or secret. Check the invite and start again.", status(G))
             _, diff = variants()
-            start(G, secret=SECRET, file=diff)
+            start(G, hostname=G, file=diff, room="g17", secret=SECRET)
             until(lambda: status(G) == NOT_THE_SAME_VIDEO, BOOT)
             ok("the relay rejected the file", status(G) == NOT_THE_SAME_VIDEO, status(G))
             rows = json.dumps((ui(G)["refusal"] or {}).get("rows"))

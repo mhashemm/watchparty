@@ -566,7 +566,7 @@ func (w *watch) render(running bool, exitErr string, refusal *party.NotTheSameFi
 		case strings.Contains(exitErr, "not the same file"):
 			rejected = "file"
 		default:
-			rejected = "secret"
+			rejected = "room"
 		}
 	}
 	switch {
@@ -575,7 +575,7 @@ func (w *watch) render(running bool, exitErr string, refusal *party.NotTheSameFi
 	case rejected == "file":
 		s.text, s.bad = notSameFile, true
 	case rejected != "":
-		s.text, s.bad = "Diagnosis: the relay rejected this room or secret. Check the invite and start again.", true
+		s.text, s.bad = "Diagnosis: the relay rejected this room. Check the invite, or keep a room's name to 64 characters, and start again.", true
 	case running && w.busy == "limited":
 		s.text, s.walking = "This relay has had too many attempts from your network. Trying again; it clears within the hour.", true
 	case running && w.busy == "full":
