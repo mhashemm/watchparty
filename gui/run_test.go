@@ -134,7 +134,7 @@ func TestTheWindowDrawsOnlyWhatChanges(t *testing.T) {
 		t.Fatalf("still with a heart: next frame in %v (%v), want %v", d, ok, frameGap)
 	}
 	v.hearts = nil
-	v.now = &partyNow{ran: true, running: true, scr: screen{running: true, invite: "-relay ws://r -room R -secret S"}, w: newWatch(form{})}
+	v.now = &partyNow{ran: true, running: true, scr: screen{running: true, invite: "-relay -room R -secret S"}, w: newWatch(form{})}
 	v.party.copyLabel, v.party.copiedAt = "Copied", now.Add(-time.Second)
 	if d, ok := wakeup(); !ok || d != time.Second {
 		t.Fatalf("copied a second ago: next frame in %v (%v), want 1s", d, ok)

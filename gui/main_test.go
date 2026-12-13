@@ -14,14 +14,14 @@ import (
 
 func TestConfig(t *testing.T) {
 	t.Parallel()
-	relay := form{Mode: "relay", File: " /m.mkv ", Mpv: "/bin/mpv", Relay: " ws://r ", Room: "a b", Secret: "s", Local: true, Port: "1", Addrs: "x:1"}
+	relay := form{Mode: "relay", File: " /m.mkv ", Mpv: "/bin/mpv", Room: "a b", Secret: "s", Local: true, Port: "1", Addrs: "x:1"}
 	got, err := relay.config()
-	want := party.Config{File: "/m.mkv", Mpv: "/bin/mpv", Relay: "ws://r", Room: "a b", Secret: "s"}
+	want := party.Config{File: "/m.mkv", Mpv: "/bin/mpv", Relay: party.RelayURL, Room: "a b", Secret: "s"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("relay config = %+v, %v; want %+v", got, err, want)
 	}
 
-	direct := form{Mode: "direct", File: "/m.mkv", Mpv: "/bin/mpv", Relay: "ws://r", Local: true, Port: "6970", Addrs: "1.2.3.4:6969", Room: "r", Secret: " s "}
+	direct := form{Mode: "direct", File: "/m.mkv", Mpv: "/bin/mpv", Local: true, Port: "6970", Addrs: "1.2.3.4:6969", Room: "r", Secret: " s "}
 	got, err = direct.config()
 	want = party.Config{File: "/m.mkv", Mpv: "/bin/mpv", Local: true, Port: 6970, PublicPort: party.DefaultPort, Addrs: "1.2.3.4:6969", Secret: "s"}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -29,14 +29,13 @@ func TestConfig(t *testing.T) {
 	}
 
 	for _, file := range []string{"https://example.com/watch?v=x", "/videos/notes.txt"} {
-		if _, err := (form{Mode: "relay", File: file, Relay: "ws://r"}).config(); err != nil {
+		if _, err := (form{Mode: "relay", File: file}).config(); err != nil {
 			t.Errorf("typed %q was refused: %v; only the picker filters by type", file, err)
 		}
 	}
 
 	for _, f := range []form{
-		{Mode: "relay", Relay: "ws://r"},
-		{Mode: "relay", File: "/m.mkv"},
+		{Mode: "relay"},
 		{Mode: "direct", File: "/m.mkv", Port: "abc"},
 	} {
 		if _, err := f.config(); err == nil {

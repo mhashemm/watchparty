@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"hash/maphash"
@@ -23,22 +23,26 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/mhashemm/watchparty/mpv"
 	"github.com/mhashemm/watchparty/relay/wire"
+	"golang.org/x/time/rate"
 )
 
 const (
-	waitForKeyHolder = 30 * time.Minute
-
 	sendBuffer   = 64
 	pingInterval = 30 * time.Second
 	writeTimeout = 10 * time.Second
 	// leaveGrace is how long a member whose connection dropped has to come back before the
 	// room is told it left: a leave stops the party, and most drops are back in a second
-	leaveGrace    = 10 * time.Second
-	readLimit     = 4096
+	leaveGrace = 10 * time.Second
+	readLimit  = 4096
+	// a member's bytes a second, and how many at once: a held arrow key seeks about 40
+	// times a second, ~12KB/s, and anything far above it is using the relay as a pipe
+	memberRate    = 32 << 10
+	memberBurst   = 64 << 10
 	limiterWindow = time.Hour
 
 	rows = 4
@@ -95,8 +99,9 @@ type member struct {
 }
 
 type room struct {
-	secret []byte
-	file   string
+	// name is what members call it, for the log; the relay knows it by its key
+	name string
+	file string
 	// video is the opener's, for a refused joiner (wire.VideoHeader)
 	video   string
 	members map[*member]struct{}
@@ -105,31 +110,21 @@ type room struct {
 	away map[string]*member
 }
 
-// opening is a remembered room that keyless members are waiting in; open closes when a
-// key holder creates it.
-type opening struct {
-	open    chan struct{}
-	waiting int
-}
-
 type relay struct {
-	mu      sync.Mutex
-	rooms   map[string]*room
-	opening map[string]*opening
+	mu    sync.Mutex
+	rooms map[string]*room
 
-	limiter    *limiter
-	createKey  []byte
-	remembered *remembered
-	conns      atomic.Int64
-	perHour    int
-	maxRooms   int
-	maxConns   int64
-	maxWaiting int
-	trusted    bool
-	ping       time.Duration
-	timeout    time.Duration
-	waitFor    time.Duration
-	grace      time.Duration
+	limiter   *limiter
+	conns     atomic.Int64
+	perHour   int
+	maxRooms  int
+	maxConns  int64
+	trusted   bool
+	byteRate  rate.Limit
+	byteBurst int
+	ping      time.Duration
+	timeout   time.Duration
+	grace     time.Duration
 }
 
 func (r *relay) ip(req *http.Request) string {
@@ -165,9 +160,9 @@ func notice(m *member, text string) []byte {
 	return b
 }
 
-func (r *relay) broadcast(name string, from *member, b []byte) {
+func (r *relay) broadcast(key string, from *member, b []byte) {
 	r.mu.Lock()
-	rm, ok := r.rooms[name]
+	rm, ok := r.rooms[key]
 	if !ok {
 		r.mu.Unlock()
 		return
@@ -189,75 +184,43 @@ func (r *relay) broadcast(name string, from *member, b []byte) {
 	}
 }
 
+// roomKey is how the relay knows a room: its name and secret together, so a name someone
+// else holds is never taken from anyone, and a wrong secret is another room. Hashed, so
+// finding a room says nothing about a secret, and the disk keeps neither.
+func roomKey(name string, secret []byte) string {
+	h := sha256.New()
+	binary.Write(h, binary.BigEndian, uint32(len(name)))
+	h.Write([]byte(name))
+	h.Write(secret)
+	return string(h.Sum(nil))
+}
+
 // admit enforces the caps, cheapest first, and creates the room if it is new. It runs
 // before the upgrade, so a refused caller never becomes a websocket.
 //
-// old is the room as it was remembered. A keyless member of it that can wait gets a
-// channel that closes when a key holder opens it, as only a key holder creates a room;
-// whoever gets one must call stopWaiting. Anyone else gets the room it was checked
-// against. add and leave act on it only while it is still the room of that name: otherwise
-// a handler slow to add could join a newer room of that name, whose secret and file it was
-// never checked against.
-func (r *relay) admit(name string, secret, key []byte, file, video, ip string, old *known) (*room, bool, <-chan struct{}, int, error) {
+// It returns the room the caller was checked against. add and leave act on it only while it is still the room
+// of that key: otherwise a handler slow to add could join a newer room of that key, whose
+// file it was never checked against.
+func (r *relay) admit(key, name, file, video, ip string) (*room, bool, int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	rm, exists := r.rooms[name]
+	rm, exists := r.rooms[key]
 	if exists {
-		if subtle.ConstantTimeCompare(rm.secret, secret) != 1 {
-			// a wrong secret is the only lock on the door, so grind attempts cost
-			// quota and eventually stop being answered at all
-			if !r.limiter.allow(ip, r.perHour) {
-				return nil, false, nil, http.StatusTooManyRequests, fmt.Errorf("too many failed attempts")
-			}
-			return nil, false, nil, http.StatusForbidden, fmt.Errorf("bad secret")
-		}
 		if rm.file != file {
-			return nil, false, nil, http.StatusConflict, otherFile{rm.video}
+			return nil, false, http.StatusConflict, otherFile{rm.video}
 		}
-		return rm, false, nil, 0, nil
-	}
-	if len(key) == 0 {
-		// no key for a room never opened is a member early for the party, not a guess, so it
-		// costs no quota and the node keeps retrying
-		if old == nil {
-			return nil, false, nil, http.StatusUnauthorized, fmt.Errorf("room not open yet")
-		}
-		sum := sha256.Sum256(secret)
-		if subtle.ConstantTimeCompare(old.secret[:], sum[:]) != 1 {
-			if !r.limiter.allow(ip, r.perHour) {
-				return nil, false, nil, http.StatusTooManyRequests, fmt.Errorf("too many failed attempts")
-			}
-			return nil, false, nil, http.StatusForbidden, fmt.Errorf("bad secret")
-		}
-		if old.file != file {
-			// a remembered room keeps no video: names stay off the disk
-			return nil, false, nil, http.StatusConflict, otherFile{}
-		}
-		o, ok := r.opening[name]
-		if !ok {
-			o = &opening{open: make(chan struct{})}
-			r.opening[name] = o
-		}
-		// anyone with the secret could otherwise hold MAX_CONNS connections for 30 minutes each
-		if o.waiting >= r.maxWaiting {
-			return nil, false, nil, http.StatusServiceUnavailable, fmt.Errorf("too many waiting for this room")
-		}
-		o.waiting++
-		return nil, false, o.open, 0, nil
+		return rm, false, 0, nil
 	}
 	if !r.limiter.allow(ip, r.perHour) {
-		return nil, false, nil, http.StatusTooManyRequests, fmt.Errorf("room creation rate limit")
-	}
-	if subtle.ConstantTimeCompare(r.createKey, key) != 1 {
-		return nil, false, nil, http.StatusForbidden, fmt.Errorf("bad create key")
+		return nil, false, http.StatusTooManyRequests, fmt.Errorf("room creation rate limit")
 	}
 	if len(r.rooms) >= r.maxRooms {
-		return nil, false, nil, http.StatusServiceUnavailable, fmt.Errorf("relay is full")
+		return nil, false, http.StatusServiceUnavailable, fmt.Errorf("relay is full")
 	}
-	rm = &room{secret: secret, file: file, video: video, members: map[*member]struct{}{}, away: map[string]*member{}}
-	r.rooms[name] = rm
-	return rm, true, nil, 0, nil
+	rm = &room{name: name, file: file, video: video, members: map[*member]struct{}{}, away: map[string]*member{}}
+	r.rooms[key] = rm
+	return rm, true, 0, nil
 }
 
 // otherFile is a 409, with the room's video for the joiner.
@@ -265,71 +228,15 @@ type otherFile struct{ video string }
 
 func (otherFile) Error() string { return "not the same file" }
 
-// opened tells everyone held for the room to join, once its key holder is in it. Sooner,
-// one could be added first and announce itself to an empty room.
-func (r *relay) opened(name string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if o, ok := r.opening[name]; ok {
-		close(o.open)
-		delete(r.opening, name)
-	}
-}
-
-func (r *relay) stopWaiting(name string, open <-chan struct{}) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if o, ok := r.opening[name]; ok && o.open == open {
-		if o.waiting--; o.waiting == 0 {
-			delete(r.opening, name)
-		}
-	}
-}
-
-// hold keeps a keyless member of a closed room until a key holder opens it, then tells
-// it to join; after waitFor it tells it the room didn't open. It relays nothing.
-func (r *relay) hold(c context.Context, conn *websocket.Conn, open <-chan struct{}, l *slog.Logger) {
-	c = conn.CloseRead(c)
-	timer, ticker := time.NewTimer(r.waitFor), time.NewTicker(r.ping)
-	defer timer.Stop()
-	defer ticker.Stop()
-	start := time.Now()
-	for {
-		select {
-		case <-open:
-			l.Info("room opened, sent to join", "seconds", int(time.Since(start).Seconds()))
-			conn.Close(wire.StatusRoomOpen, "room open")
-			return
-		case <-timer.C:
-			l.Info("room did not open", "seconds", int(time.Since(start).Seconds()))
-			conn.Close(wire.StatusNotOpened, "room did not open")
-			return
-		case <-c.Done():
-			l.Info("stopped waiting", "seconds", int(time.Since(start).Seconds()))
-			return
-		case <-ticker.C:
-			// hours behind NAT and proxies are no different from a member's
-			ctx, cancel := context.WithTimeout(c, r.timeout)
-			err := conn.Ping(ctx)
-			cancel()
-			if err != nil {
-				l.Info("stopped waiting", "reason", err)
-				conn.CloseNow()
-				return
-			}
-		}
-	}
-}
-
 // add registers m once its conn is set, so broadcast never reaches a member with a nil
 // conn. It returns the stale member m replaced if this is the same node reconnecting, and
 // false if rm, the room m was admitted to, was reaped after admit. The notices are queued
 // under the same lock, so "has joined" reaches exactly the members m found, and those are
 // the ones m is told it is connected to.
-func (r *relay) add(name string, rm *room, m *member) (*member, bool) {
+func (r *relay) add(key string, rm *room, m *member) (*member, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.rooms[name] != rm {
+	if r.rooms[key] != rm {
 		return nil, false
 	}
 	var stale *member
@@ -370,9 +277,9 @@ func queue(m *member, b []byte) {
 // only if it isn't back within the grace, as most drops come back in a second and a leave
 // stops the party. It returns what became of m: "left", "away" or "replaced by its
 // reconnect".
-func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
+func (r *relay) leave(key string, rm *room, m *member, bye bool) string {
 	r.mu.Lock()
-	if r.rooms[name] != rm {
+	if r.rooms[key] != rm {
 		r.mu.Unlock()
 		return replaced
 	}
@@ -381,7 +288,7 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 	reaped := len(rm.members) == 0
 	away := present && !reaped && !bye
 	if reaped {
-		delete(r.rooms, name)
+		delete(r.rooms, key)
 		for _, a := range rm.away {
 			a.gone.Stop()
 		}
@@ -391,19 +298,14 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 			old.gone.Stop()
 		}
 		rm.away[m.session] = m
-		m.gone = time.AfterFunc(r.grace, func() { r.notBack(name, rm, m) })
+		m.gone = time.AfterFunc(r.grace, func() { r.notBack(key, rm, m) })
 	}
 	r.mu.Unlock()
-	if reaped {
-		if err := r.remembered.touch(name); err != nil {
-			slog.Error("remembering a room failed", "room", clean(name), "err", err)
-		}
-	}
 	switch {
 	case away:
 		return "away"
 	case present:
-		r.broadcast(name, m, notice(m, m.hostname+mpv.HasLeft))
+		r.broadcast(key, m, notice(m, m.hostname+mpv.HasLeft))
 		return "left"
 	}
 	return replaced
@@ -412,23 +314,23 @@ func (r *relay) leave(name string, rm *room, m *member, bye bool) string {
 const replaced = "replaced by its reconnect"
 
 // notBack tells the room that m, away for the whole grace, left.
-func (r *relay) notBack(name string, rm *room, m *member) {
+func (r *relay) notBack(key string, rm *room, m *member) {
 	r.mu.Lock()
-	still := r.rooms[name] == rm && rm.away[m.session] == m
+	still := r.rooms[key] == rm && rm.away[m.session] == m
 	if still {
 		delete(rm.away, m.session)
 	}
 	r.mu.Unlock()
 	if still {
-		r.broadcast(name, m, notice(m, m.hostname+mpv.HasLeft))
+		r.broadcast(key, m, notice(m, m.hostname+mpv.HasLeft))
 		m.log.Info("not back", "seconds", int(r.grace.Seconds()))
 	}
 }
 
-func (r *relay) counts(name string) (members, rooms int) {
+func (r *relay) counts(key string) (members, rooms int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if rm, ok := r.rooms[name]; ok {
+	if rm, ok := r.rooms[key]; ok {
 		members = len(rm.members)
 	}
 	return members, len(r.rooms)
@@ -490,24 +392,20 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		refuse(res, l, http.StatusBadRequest, "room, hostname, id and session are required")
 		return
 	}
+	secret, file := []byte(req.Header.Get(wire.SecretHeader)), q.Get(wire.FileParam)
+	// both are kept on disk once the room closes
+	if utf8.RuneCountInString(name) > wire.MaxRoom || len(file) > wire.MaxFile {
+		refuse(res, l, http.StatusBadRequest, "room name or file too long")
+		return
+	}
 	video := req.Header.Get(wire.VideoHeader)
 	if len(video) > wire.MaxVideo {
 		refuse(res, l, http.StatusBadRequest, "video too long")
 		return
 	}
 
-	secret, key, file := []byte(req.Header.Get(wire.SecretHeader)), []byte(req.Header.Get(wire.CreateKeyHeader)), q.Get(wire.FileParam)
-	var old *known
-	if len(key) == 0 {
-		// read before admit takes r.mu, so a free keyless retry never holds every room up on the disk
-		var err error
-		if old, err = r.remembered.lookup(name); err != nil {
-			l.Error("reading remembered rooms failed", "err", err)
-			refuse(res, l, http.StatusServiceUnavailable, "relay storage failed")
-			return
-		}
-	}
-	rm, created, open, code, err := r.admit(name, secret, key, file, video, ip, old)
+	key := roomKey(name, secret)
+	rm, created, code, err := r.admit(key, name, file, video, ip)
 	if err != nil {
 		if o, ok := err.(otherFile); ok {
 			res.Header().Set(wire.VideoHeader, o.video)
@@ -515,59 +413,33 @@ func (r *relay) handle(res http.ResponseWriter, req *http.Request) {
 		refuse(res, l, code, err.Error())
 		return
 	}
-	if created {
-		if err := r.remembered.remember(name, secret, file); err != nil {
-			l.Error("remembering a room failed", "err", err)
-		}
-	}
-	if open != nil {
-		r.wait(res, req, name, open, l)
-		return
-	}
-	// the node that opened the room answers joiners with its position; only a key holder
-	// creates a room
+	// the node that opened the room answers joiners with its position
 	if created {
 		res.Header().Set(wire.OpenedHeader, "yes")
 	}
 	m := &member{id: id, hostname: hostname, from: from, session: session, ch: make(chan []byte, sendBuffer), log: l}
-	r.serve(res, req, name, rm, m, created)
-}
-
-// wait holds a keyless joiner of a room nobody has opened yet, until a key holder opens it.
-func (r *relay) wait(res http.ResponseWriter, req *http.Request, name string, open <-chan struct{}, l *slog.Logger) {
-	defer r.stopWaiting(name, open)
-	res.Header().Set(wire.WaitingHeader, "yes")
-	conn, err := websocket.Accept(res, req, nil)
-	if err != nil {
-		l.Info("upgrade failed", "err", err)
-		return
-	}
-	l.Info("waiting for a key holder")
-	r.hold(req.Context(), conn, open, l)
+	r.serve(res, req, key, rm, m)
 }
 
 // serve runs an admitted member's connection: it joins the room, and every frame it reads
 // goes to the others until it leaves.
-func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, rm *room, m *member, created bool) {
+func (r *relay) serve(res http.ResponseWriter, req *http.Request, key string, rm *room, m *member) {
 	l := m.log
 	conn, err := websocket.Accept(res, req, nil)
 	if err != nil {
 		// admit may have just created the room; drop it again if it is still empty
-		r.leave(name, rm, nil, true)
+		r.leave(key, rm, nil, true)
 		l.Info("upgrade failed", "err", err)
 		return
 	}
 	conn.SetReadLimit(readLimit)
 	m.conn = conn
-	stale, ok := r.add(name, rm, m)
+	stale, ok := r.add(key, rm, m)
 	if !ok {
-		// the redial goes through admit again, which recreates the room or waits
+		// the redial goes through admit again, which recreates the room
 		l.Info("room closed before the join landed, sent back to redial")
 		conn.Close(websocket.StatusTryAgainLater, "room closed")
 		return
-	}
-	if created {
-		r.opened(name)
 	}
 	replaces := ""
 	if stale != nil {
@@ -582,15 +454,17 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 		cancel()
 		conn.CloseNow()
 		// a node that ends its party says goodbye; a connection that just died doesn't
-		msg := r.leave(name, rm, m, websocket.CloseStatus(readErr) == websocket.StatusNormalClosure)
-		members, rooms := r.counts(name)
+		msg := r.leave(key, rm, m, websocket.CloseStatus(readErr) == websocket.StatusNormalClosure)
+		members, rooms := r.counts(key)
 		l.Info(msg, "seconds", int(time.Since(start).Seconds()), "frames", frames, "reason", readErr, "members", members, "rooms", rooms)
 	}()
 
 	go r.write(c, m)
-	members, rooms := r.counts(name)
+	members, rooms := r.counts(key)
 	l.Info("joined", "replaces", replaces, "members", members, "rooms", rooms)
 
+	// over its rate, a member's next frame waits: TCP slows the sender, and nobody is cut off
+	limit := rate.NewLimiter(r.byteRate, r.byteBurst)
 	for {
 		var b []byte
 		_, b, readErr = conn.Read(c)
@@ -598,7 +472,10 @@ func (r *relay) serve(res http.ResponseWriter, req *http.Request, name string, r
 			return
 		}
 		frames++
-		r.broadcast(name, m, b)
+		if readErr = limit.WaitN(c, len(b)); readErr != nil {
+			return
+		}
+		r.broadcast(key, m, b)
 	}
 }
 
@@ -625,29 +502,18 @@ func main() {
 
 	addr := env("ADDR", ":8080", str)
 	r := &relay{
-		rooms:      map[string]*room{},
-		limiter:    newLimiter(),
-		perHour:    env("ROOMS_PER_HOUR", 10, strconv.Atoi),
-		maxRooms:   env("MAX_ROOMS", 10000, strconv.Atoi),
-		maxConns:   int64(env("MAX_CONNS", 5000, strconv.Atoi)),
-		maxWaiting: env("MAX_WAITING", 20, strconv.Atoi),
-		trusted:    env("TRUST_PROXY", false, strconv.ParseBool),
-		opening:    map[string]*opening{},
-		ping:       pingInterval,
-		timeout:    writeTimeout,
-		waitFor:    waitForKeyHolder,
-		grace:      leaveGrace,
+		rooms:     map[string]*room{},
+		limiter:   newLimiter(),
+		perHour:   env("ROOMS_PER_HOUR", 10, strconv.Atoi),
+		maxRooms:  env("MAX_ROOMS", 10000, strconv.Atoi),
+		maxConns:  int64(env("MAX_CONNS", 5000, strconv.Atoi)),
+		trusted:   env("TRUST_PROXY", false, strconv.ParseBool),
+		byteRate:  memberRate,
+		byteBurst: memberBurst,
+		ping:      pingInterval,
+		timeout:   writeTimeout,
+		grace:     leaveGrace,
 	}
-	if r.createKey = []byte(env("CREATE_KEY", "", str)); len(r.createKey) == 0 {
-		log.Fatal("CREATE_KEY is required: only someone with it can open a room")
-	}
-	db := env("DB", "relay.db", str)
-	var err error
-	if r.remembered, err = openRemembered(db); err != nil {
-		log.Fatalf("DB=%q: %v", db, err)
-	}
-	defer r.remembered.db.Close()
-
 	mux := http.NewServeMux()
 	mux.HandleFunc(wire.Path, r.handle)
 	s := &http.Server{
@@ -668,6 +534,6 @@ func main() {
 	}()
 
 	slog.Info("listening", "addr", addr, "trust_proxy", r.trusted,
-		"rooms_per_hour", r.perHour, "max_rooms", r.maxRooms, "max_conns", r.maxConns, "max_waiting", r.maxWaiting)
+		"rooms_per_hour", r.perHour, "max_rooms", r.maxRooms, "max_conns", r.maxConns)
 	slog.Info("stopped", "reason", s.ListenAndServe())
 }

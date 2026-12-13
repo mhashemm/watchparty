@@ -20,13 +20,13 @@ const help = `watchparty keeps everyone's mpv in step while you watch the same v
 
 Start a party
   On one network     watchparty -local -file video.mkv
-  Through a relay    watchparty -relay wss://relay.example.com -file video.mkv
+  Through a relay    watchparty -relay -file video.mkv
   Through a router   watchparty -file video.mkv
   It prints an invite. Send it to your friends.
 
 Join a party
   Add the invite to the command, and pick the same video:
-    watchparty -relay wss://relay.example.com -room ROOM -secret SECRET -file video.mkv
+    watchparty -relay -room ROOM -secret SECRET -file video.mkv
   Everyone needs the same file. A renamed copy is fine; a different encode or cut is refused.
 
 Watch together
@@ -59,9 +59,6 @@ Torrents
   cache folder, or -cacheDir to use another. Other people on the torrent can see your IP address,
   and you upload to them while you watch.
 
-Relays
-  Opening a party on a relay needs its create key: add -createKey KEY. Joining needs none.
-
 Flags
 `
 
@@ -77,11 +74,10 @@ func main() {
 	flag.StringVar(&cfg.MpvFlags, "mpvFlags", "", "any extra flags to pass to mpv; put a value with a space in double quotes")
 	flag.BoolVar(&cfg.Local, "local", false, "run on local network")
 	flag.StringVar(&cfg.Hostname, "hostname", "", "set your hostname")
-	flag.StringVar(&cfg.Relay, "relay", "", "relay websocket url to use instead of a direct peer mesh")
+	relay := flag.Bool("relay", false, "go through the relay instead of a direct peer mesh")
 	flag.StringVar(&cfg.Room, "room", "", "relay room code (generated if empty)")
 	flag.StringVar(&cfg.Secret, "secret", "", "party secret, for the relay room or the direct mesh (generated if empty)")
 	flag.StringVar(&cfg.CacheDir, "cacheDir", "", "folder for torrent downloads, instead of your system's cache folder")
-	flag.StringVar(&cfg.CreateKey, "createKey", "", "the relay's key, needed to open a new room; joining needs none")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	doUpdate := flag.Bool("update", false, "update to the latest release and exit")
 	flag.Usage = func() {
@@ -102,6 +98,9 @@ func main() {
 		return
 	}
 
+	if *relay {
+		cfg.Relay = party.RelayAddress()
+	}
 	c, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	err := party.Run(c, cfg)
 	cancel()

@@ -21,29 +21,24 @@ import (
 const (
 	minBackoff = 1 * time.Second
 	maxBackoff = 30 * time.Second
-	notOpenFor = 30 * time.Minute
 )
 
 type relayConn struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
 
-	addr      string
-	room      string
-	secret    string
-	createKey string
-	creating  bool
-	hostname  string
-	id        string
-	session   string
-	file      string
-	video     string
-	incoming  chan<- mpv.IncomingMessage
-	retry     time.Duration
-	wait      time.Duration
-	waiting   time.Time
-	opened    bool
-	up        chan struct{}
+	addr     string
+	room     string
+	secret   string
+	hostname string
+	id       string
+	session  string
+	file     string
+	video    string
+	incoming chan<- mpv.IncomingMessage
+	retry    time.Duration
+	opened   bool
+	up       chan struct{}
 }
 
 func (r *relayConn) set(conn *websocket.Conn) {
@@ -62,68 +57,31 @@ func (r *relayConn) set(conn *websocket.Conn) {
 // only burns its rate limiter.
 var errRejected = errors.New("rejected by relay")
 
-// dial returns a connection in the room. A keyless member of a room the relay remembers
-// is held until someone with the key opens it, then dials again at once and joins.
+// dial dials the relay once, and returns a connection in the room.
 func (r *relayConn) dial(c context.Context) (*websocket.Conn, error) {
-	for {
-		conn, held, err := r.dialOnce(c)
-		if !held {
-			return conn, err
-		}
-		log.Printf("relay: dial: room %s is not open yet, waiting for someone with -createKey\n", r.room)
-		_, _, err = conn.Read(c)
-		conn.CloseNow()
-		switch websocket.CloseStatus(err) {
-		case wire.StatusRoomOpen:
-			continue
-		case wire.StatusNotOpened:
-			return nil, fmt.Errorf("%w: room %s did not open while the relay held this node", errRejected, r.room)
-		}
-		return nil, fmt.Errorf("waiting for room %s: %w", r.room, err)
-	}
-}
-
-// dialOnce dials the relay once. held: the relay is holding this node until the room opens.
-func (r *relayConn) dialOnce(c context.Context) (*websocket.Conn, bool, error) {
 	q := url.Values{wire.RoomParam: {r.room}, wire.HostnameParam: {r.hostname}, wire.IDParam: {r.id}, wire.SessionParam: {r.session}, wire.FileParam: {r.file}}
 	conn, res, err := websocket.Dial(c, strings.TrimRight(r.addr, "/")+wire.Path+"?"+q.Encode(), &websocket.DialOptions{
-		HTTPHeader: http.Header{wire.SecretHeader: {r.secret}, wire.CreateKeyHeader: {r.createKey}, wire.VideoHeader: {r.video}},
+		HTTPHeader: http.Header{wire.SecretHeader: {r.secret}, wire.VideoHeader: {r.video}},
 	})
 	if err != nil && res != nil {
 		switch res.StatusCode {
-		case http.StatusForbidden, http.StatusBadRequest:
-			return nil, false, fmt.Errorf("%w: %s; check -room and -secret", errRejected, res.Status)
+		case http.StatusBadRequest:
+			return nil, fmt.Errorf("%w: %s; check -room", errRejected, res.Status)
 		case http.StatusConflict:
-			return nil, false, fmt.Errorf("%w: %s: %w", errRejected, res.Status, &server.DifferentFile{Video: res.Header.Get(wire.VideoHeader)})
-		case http.StatusUnauthorized:
-			if r.creating {
-				return nil, false, fmt.Errorf("%w: %s; this relay needs -createKey to open a new room", errRejected, res.Status)
-			}
-			// a room nobody opens (a fake invite, a host who never comes) must not keep a
-			// node waiting forever
-			if r.waiting.IsZero() {
-				r.waiting = time.Now()
-			}
-			if time.Since(r.waiting) >= r.wait {
-				return nil, false, fmt.Errorf("%w: %s; room %s did not open within %s", errRejected, res.Status, r.room, r.wait)
-			}
-			return nil, false, fmt.Errorf("room %s is not open yet, waiting for someone with -createKey", r.room)
+			return nil, fmt.Errorf("%w: %s: %w", errRejected, res.Status, &server.DifferentFile{Video: res.Header.Get(wire.VideoHeader)})
 		// both clear by themselves, so the node keeps retrying; the status comes first for the GUI
 		case http.StatusTooManyRequests:
-			return nil, false, fmt.Errorf("%s: the relay has had too many attempts from your network, which clears within the hour", res.Status)
+			return nil, fmt.Errorf("%s: the relay has had too many attempts from your network, which clears within the hour", res.Status)
 		case http.StatusServiceUnavailable:
-			return nil, false, fmt.Errorf("%s: the relay is full", res.Status)
+			return nil, fmt.Errorf("%s: the relay is full", res.Status)
 		}
-	}
-	if err == nil && res.Header.Get(wire.WaitingHeader) == "yes" {
-		return conn, true, nil
 	}
 	// before the first frame, so mpv knows it opened the room before anyone joins
 	r.opened = err == nil && res.Header.Get(wire.OpenedHeader) == "yes"
 	if r.opened {
 		r.tell(c, mpv.IncomingMessage{Opened: true})
 	}
-	return conn, false, err
+	return conn, err
 }
 
 // tell hands mpv news only this node's relay client knows, never anything from the wire.
@@ -183,7 +141,7 @@ func (r *relayConn) Connect(c context.Context, stop context.CancelCauseFunc) {
 			backoff = min(backoff*2, maxBackoff)
 			continue
 		}
-		backoff, r.waiting = r.retry, time.Time{}
+		backoff = r.retry
 		r.set(conn)
 		log.Printf("relay: connected to %s room %s\n", r.addr, r.room)
 		if dropped && !r.opened {

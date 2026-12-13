@@ -26,9 +26,9 @@ func TestStoreRecordsAParty(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "watchparty", "gui.json")
 	s := openStore(path)
-	i := s.begin(form{Mode: "relay", File: " /m/video.mkv ", Hostname: "Mohamed", Relay: "ws://r"})
+	i := s.begin(form{Mode: "relay", File: " /m/video.mkv ", Hostname: "Mohamed"})
 
-	s.observe(i, "2026/10/30 18:00:00 your address to share is -relay ws://r -room ROOM1 -secret SEC1")
+	s.observe(i, "2026/10/30 18:00:00 your address to share is -relay -room ROOM1 -secret SEC1")
 	s.observe(i, memberLine("here", "Fosdo2"))
 	s.observe(i, memberLine("joined", "Sam"))
 	s.observe(i, memberLine("joined", "Sam"))
@@ -50,8 +50,8 @@ func TestStoreRecordsAParty(t *testing.T) {
 	if !slices.Equal(h.People, []string{"Fosdo2", "Sam"}) {
 		t.Fatalf("people = %q, want [Fosdo2 Sam]", h.People)
 	}
-	if got.Settings.Hostname != "Mohamed" || got.Settings.Relay != "ws://r" {
-		t.Fatalf("name or default relay not remembered: %+v", got.Settings)
+	if got.Settings.Hostname != "Mohamed" {
+		t.Fatalf("name not remembered: %+v", got.Settings)
 	}
 }
 
@@ -152,14 +152,14 @@ func TestStoreKeepsTheWindow(t *testing.T) {
 	if err := g.saveWindow(want); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.saveSettings(settings{Relay: "ws://r"}); err != nil {
+	if err := g.saveSettings(settings{Mpv: "/bin/mpv"}); err != nil {
 		t.Fatal(err)
 	}
 	again := newGUI(context.Background(), openStore(path))
 	if w := again.lastWindow(); w != want {
 		t.Fatalf("window after a restart: %+v, want %+v", w, want)
 	}
-	if again.store.Settings.Relay != "ws://r" {
+	if again.store.Settings.Mpv != "/bin/mpv" {
 		t.Fatalf("settings lost: %+v", again.store.Settings)
 	}
 }
@@ -176,11 +176,36 @@ func TestTheThemeOutlivesSaveAndARestart(t *testing.T) {
 	if err := g.saveTheme("dark"); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.saveSettings(settings{Relay: "ws://r", Theme: "light"}); err != nil {
+	if err := g.saveSettings(settings{Mpv: "/bin/mpv", Theme: "light"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := openStore(path).Settings.Theme; got != "dark" {
 		t.Fatalf("theme after Save and a restart: %q, want dark", got)
+	}
+}
+
+// A history from before the relay was built in: its invites lose the address, the file its
+// "relay", and Continue still has the room and secret.
+func TestStoreMigratesARelayAddress(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old := `[{"started":"2026-12-01T20:00:00Z","file":"/m/a.mkv","mode":"relay","relay":"wss://r.example","room":"R","secret":"S",` +
+		`"invite":"-relay wss://r.example -room R -secret S -playlist","people":[]},` +
+		`{"started":"2026-12-02T20:00:00Z","file":"/m/b.mkv","mode":"direct","secret":"P","invite":"-addrs 1.2.3.4:6969 -secret P","people":[]}]`
+	if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := openStore(filepath.Join(dir, "gui.json"))
+	h := s.History
+	if len(h) != 2 || h[0].Invite != "-relay -room R -secret S -playlist" || h[0].Room != "R" || h[0].Secret != "S" || h[1].Invite != "-addrs 1.2.3.4:6969 -secret P" {
+		t.Fatalf("history after the migration: %+v", h)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "history.json"))
+	if err != nil || strings.Contains(string(b), "r.example") {
+		t.Fatalf("the file still names the relay: %s, %v", b, err)
+	}
+	if again := openStore(filepath.Join(dir, "gui.json")).History; !slices.EqualFunc(again, h, func(a, b session) bool { return a.Invite == b.Invite }) {
+		t.Fatalf("a second open changed it again: %+v", again)
 	}
 }
 
@@ -233,7 +258,7 @@ func TestStoreContinuesAParty(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gui.json")
 	s := openStore(path)
-	first := s.begin(form{Mode: "relay", File: "/m/a.mkv", Relay: "ws://r", Room: "R", Secret: "S", Playlist: true})
+	first := s.begin(form{Mode: "relay", File: "/m/a.mkv", Room: "R", Secret: "S", Playlist: true})
 	s.observe(first, memberLine("joined", "Sam"))
 	s.observe(first, `2026/10/30 18:00:00 now playing: "a.mkv"`)
 	s.observe(first, `2026/10/30 18:00:00 now playing: "b.mkv"`)
@@ -243,7 +268,7 @@ func TestStoreContinuesAParty(t *testing.T) {
 
 	s = openStore(path)
 	started, _ := json.Marshal(s.History[0].Started)
-	i := s.begin(form{Mode: "relay", File: "/m/a.mkv", Relay: "ws://r", Room: "R", Secret: "S", Continue: strings.Trim(string(started), `"`)})
+	i := s.begin(form{Mode: "relay", File: "/m/a.mkv", Room: "R", Secret: "S", Continue: strings.Trim(string(started), `"`)})
 	if len(s.History) != 2 || i != 1 || s.History[i].File != "/m/a.mkv" || !s.History[i].Ended.IsZero() || !slices.Equal(s.History[i].People, []string{"Sam"}) {
 		t.Fatalf("continuing didn't reopen the party at the top: %d %+v", i, s.History)
 	}
@@ -301,8 +326,8 @@ func TestALoggedLineReachesTheHistoryFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gui.json")
 	g := newGUI(t.Context(), openStore(path))
-	g.session = g.store.begin(form{Mode: "relay", File: "/m/a.mkv", Relay: "ws://r"})
-	g.Write([]byte("2026/10/30 18:00:00 your address to share is -relay ws://r -room ROOM1 -secret SEC1\n"))
+	g.session = g.store.begin(form{Mode: "relay", File: "/m/a.mkv"})
+	g.Write([]byte("2026/10/30 18:00:00 your address to share is -relay -room ROOM1 -secret SEC1\n"))
 	if got := openStore(path).History; len(got) != 1 || got[0].Room != "ROOM1" {
 		t.Fatalf("the file has %+v, want the room from the invite line", got)
 	}
@@ -314,8 +339,8 @@ func TestDeletingAPartyKeepsTheRunningOneRecordedInItsOwn(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gui.json")
 	g := newGUI(t.Context(), openStore(path))
-	g.store.begin(form{Mode: "relay", File: "/m/old.mkv", Relay: "ws://r"})
-	g.session = g.store.begin(form{Mode: "relay", File: "/m/now.mkv", Relay: "ws://r"})
+	g.store.begin(form{Mode: "relay", File: "/m/old.mkv"})
+	g.session = g.store.begin(form{Mode: "relay", File: "/m/now.mkv"})
 	old, now := g.store.History[0].Started, g.store.History[1].Started
 	if old.Equal(now) {
 		t.Fatal("two parties started at the same instant")
@@ -324,7 +349,7 @@ func TestDeletingAPartyKeepsTheRunningOneRecordedInItsOwn(t *testing.T) {
 	if err := g.deleteParty(old); err != nil {
 		t.Fatal(err)
 	}
-	g.Write([]byte("2026/10/30 18:00:00 your address to share is -relay ws://r -room ROOM1 -secret SEC1\n"))
+	g.Write([]byte("2026/10/30 18:00:00 your address to share is -relay -room ROOM1 -secret SEC1\n"))
 	got := openStore(path).History
 	if len(got) != 1 || got[0].File != "/m/now.mkv" || got[0].Room != "ROOM1" {
 		t.Fatalf("the file has %+v, want only the running party, with its room", got)

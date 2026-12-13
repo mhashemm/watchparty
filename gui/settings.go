@@ -32,13 +32,13 @@ type about struct {
 
 // settingsTab is the Settings tab's widgets.
 type settingsTab struct {
-	relay, mpv, mpvFlags, createKey, pport, cacheDir widget.Editor
-	picker, theme                                    widget.Enum
-	browseMpv, browseCache, save                     widget.Clickable
-	saved                                            string
-	savedAt                                          time.Time
-	update, restart                                  widget.Clickable
-	updating, picking                                bool
+	mpv, mpvFlags, pport, cacheDir widget.Editor
+	picker, theme                  widget.Enum
+	browseMpv, browseCache, save   widget.Clickable
+	saved                          string
+	savedAt                        time.Time
+	update, restart                widget.Clickable
+	updating, picking              bool
 	// versionNote replaces the version line: an update's failure, a restart under way
 	versionNote string
 	steps       map[string]*widget.Bool
@@ -47,10 +47,9 @@ type settingsTab struct {
 
 func newSettingsTab() *settingsTab {
 	t := &settingsTab{steps: map[string]*widget.Bool{}}
-	for _, e := range []*widget.Editor{&t.relay, &t.mpv, &t.mpvFlags, &t.createKey, &t.pport, &t.cacheDir} {
+	for _, e := range []*widget.Editor{&t.mpv, &t.mpvFlags, &t.pport, &t.cacheDir} {
 		e.SingleLine = true
 	}
-	t.createKey.Mask = '•'
 	t.picker.Value = mpv.PickerMove
 	t.theme.Value = "system"
 	return t
@@ -58,10 +57,8 @@ func newSettingsTab() *settingsTab {
 
 // load fills the fields from the saved settings.
 func (t *settingsTab) load(s settings) {
-	t.relay.SetText(s.Relay)
 	t.mpv.SetText(s.Mpv)
 	t.mpvFlags.SetText(s.MpvFlags)
-	t.createKey.SetText(s.CreateKey)
 	t.pport.SetText(s.PPort)
 	t.cacheDir.SetText(s.CacheDir)
 	t.picker.Value = s.MpvPicker
@@ -125,9 +122,6 @@ func (v *view) settingsTab(gtx C) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D { return v.heading(gtx, "Defaults") }),
 		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Default relay address", func(gtx C) D { return v.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "Filled in for you on the Party page.")
-		}),
-		layout.Rigid(func(gtx C) D {
 			return v.field(gtx, "mpv path", func(gtx C) D { return v.browseRow(gtx, &t.mpv, v.about.defaultMpv, &t.browseMpv) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
@@ -154,13 +148,7 @@ func (v *view) settingsTab(gtx C) D {
 			}, "The smiley in mpv's bottom-right corner, which opens the reactions.")
 		}),
 		layout.Rigid(func(gtx C) D {
-			return pair(gtx,
-				func(gtx C) D {
-					return v.field(gtx, "Room create key", func(gtx C) D { return v.input(gtx, &t.createKey, "Only to start a party on a relay", 12, 1, false) }, "")
-				},
-				func(gtx C) D {
-					return v.field(gtx, "Public port", func(gtx C) D { return v.input(gtx, &t.pport, "6969", 12, 1, false) }, "")
-				})
+			return v.field(gtx, "Public port", func(gtx C) D { return v.input(gtx, &t.pport, "6969", 12, 1, false) }, "")
 		}),
 		layout.Rigid(func(gtx C) D {
 			return v.field(gtx, "Cache folder", func(gtx C) D { return v.browseRow(gtx, &t.cacheDir, v.about.defaultCacheDir, &t.browseCache) }, "Where torrents download.")
@@ -222,8 +210,8 @@ func (v *view) themed() {
 func (v *view) saveSettings(gtx C) {
 	t := v.prefs
 	s := v.settings
-	s.Relay, s.Mpv, s.MpvFlags = strings.TrimSpace(t.relay.Text()), strings.TrimSpace(t.mpv.Text()), strings.TrimSpace(t.mpvFlags.Text())
-	s.CreateKey, s.PPort, s.CacheDir = strings.TrimSpace(t.createKey.Text()), strings.TrimSpace(t.pport.Text()), strings.TrimSpace(t.cacheDir.Text())
+	s.Mpv, s.MpvFlags = strings.TrimSpace(t.mpv.Text()), strings.TrimSpace(t.mpvFlags.Text())
+	s.PPort, s.CacheDir = strings.TrimSpace(t.pport.Text()), strings.TrimSpace(t.cacheDir.Text())
 	s.MpvPicker = t.picker.Value
 	t.savedAt = gtx.Now
 	if v.app != nil {
@@ -235,10 +223,6 @@ func (v *view) saveSettings(gtx C) {
 	t.saved = "Saved."
 	mpvChanged := s.Mpv != v.settings.Mpv
 	v.settings = s
-	// the Party page's relay, if it has none yet
-	if v.party.relay.Text() == "" {
-		v.party.relay.SetText(s.Relay)
-	}
 	if mpvChanged {
 		v.checkTools()
 	}

@@ -5,10 +5,9 @@ import e2e_core
 
 
 def gui_suite():
-    KEY = "e2ekey"
     print("\n=== gui: real GUIs, each a window on Xvfb, and GUIs of its own for every case ===")
     e2e_core.BUS = private_bus()
-    launch_relay({"CREATE_KEY": KEY})
+    launch_relay()
     until(lambda: listening(PORTS["relay"]))
     # the playlist the check-mark cases open, each in a room of its own
     folder = videos_in(f"{RUN}/guifolder", ("e1.mkv", "e2.mkv", "e3.mkv"))
@@ -21,12 +20,12 @@ def gui_suite():
         nodes[n]["sock"] = mpv_of(n)
         return status(n).startswith("You're in")
 
-    def gui(name, key=None, relay=RELAY_URL, **kw):
-        """A GUI of its own for one case, with its relay, mpv flags and maybe the create key
-        saved, killed when the case ends. Its name is its folder, so a case's are its own."""
-        n = launch_gui(name, **kw)
+    def gui(name, relay=RELAY_URL, **kw):
+        """A GUI of its own for one case, on its relay, with its mpv flags saved, killed when
+        the case ends. Its name is its folder, so a case's are its own."""
+        n = launch_gui(name, relay=relay, **kw)
         on_end(lambda: kill_gui(n))
-        fields = {"set-relay": relay, "mpvFlags": MPVFLAGS, **({"createKey": key} if key else {})}
+        fields = {"mpvFlags": MPVFLAGS}
         must(f"{n} saved its settings", save_settings(n, **fields) == "Saved.", ui(n)["settings"]["saved"])
         return n
 
@@ -77,14 +76,13 @@ def gui_suite():
             tab(H, view)
             ok(f"{view} tab shows its view", ui(H)["tab"] == view, ui(H)["tab"])
 
-    @case("[G3] Settings saves, and fills the party's relay")
+    @case("[G3] Settings saves")
     def _():
         H = launch_gui("g3")
         on_end(lambda: kill_gui(H))
-        ok("it saved", save_settings(H, **{"set-relay": RELAY_URL, "createKey": KEY, "mpvFlags": MPVFLAGS}) == "Saved.")
+        ok("it saved", save_settings(H, mpvFlags=MPVFLAGS) == "Saved.")
         s = state(H)["settings"]
-        ok("the settings reached the store", (s["relay"], s["createKey"], s["mpvFlags"]) == (RELAY_URL, KEY, MPVFLAGS), str(s))
-        ok("the party's relay was filled in", ui(H)["form"]["relay"] == RELAY_URL)
+        ok("the settings reached the store", s["mpvFlags"] == MPVFLAGS, str(s))
         store = ui(H)["about"]["storePath"]
         ok("the store is where About says", store == f"{nodes[H]['home']}/config/watchparty", store)
         ok("the settings are 0600 in a 0700 folder", (os.stat(f"{store}/gui.json").st_mode & 0o777, os.stat(store).st_mode & 0o777) == (0o600, 0o700))
@@ -138,21 +136,18 @@ def gui_suite():
         fill(H, file="   ")
         click(H, "go")
         ok("a blank path asks for a video", ui(H)["error"] == "Pick a video first.", ui(H)["error"])
-        fill(H, file=MEDIA, relay="")
-        click(H, "go")
-        ok("relay mode with no relay is refused", ui(H)["error"] == "Diagnosis: enter the relay address, or paste an invite.", ui(H)["error"])
         ok("and nothing started", not ui(H)["ran"])
 
     @case("[G6] the host starts a relay party from the form and gets an invite")
     def _():
-        H, G = gui("g6Host", key=KEY), gui("g6Guest")
+        H, G = gui("g6Host"), gui("g6Guest")
         save_settings(G, mpv=f"{nodes[G]['home']}/slow-mpv")
-        start(H, hostname=H, relay=RELAY_URL, file=MEDIA)
+        start(H, hostname=H, file=MEDIA)
         must(f"{H} is in", joined(H), status(H))
         until(lambda: ui(H)["invite"] != "")
         invite = ui(H)["invite"]
         room, secret = invite.split("-room ", 1)[1].split()[0], invite.split("-secret ", 1)[1].split()[0]
-        ok(f"{H} shows an invite", invite == f"-relay {RELAY_URL} -room {room} -secret {secret}", invite)
+        ok(f"{H} shows an invite", invite == f"-relay -room {room} -secret {secret}", invite)
         ok(f"{H} hides the form", not ui(H)["form"]["shown"] and ui(H)["go"] == "End the party")
 
         part("[G7] Copy invite puts it on the clipboard")
@@ -174,7 +169,7 @@ def gui_suite():
         part("[G9] the guest pastes the whole invite line and joins, after mpv takes its time")
         fill(G, invite="2026/11/01 12:00:00 your address to share is " + invite)
         f = ui(G)["form"]
-        ok(f"{G} filled relay, room and secret from it", (f["relay"], f["room"], f["secret"], f["inviteFilled"]) == (RELAY_URL, room, secret, True), str(f))
+        ok(f"{G} filled room and secret from it", (f["room"], f["secret"], f["inviteFilled"]) == (room, secret, True), str(f))
         start(G, hostname=G, file=MEDIA)
         ok(f"{G} said it is opening mpv", until(lambda: status(G).startswith("Opening mpv"), BOOT), status(G))
         ok(f"{G}'s turtles hurry while it waits", ui(G)["walking"])
@@ -281,32 +276,20 @@ def gui_suite():
         ok("it says mpv isn't installed", status(G).startswith("Diagnosis: mpv isn't installed"), status(G))
         ok("in red, with the chart open", ui(G)["bad"] and ui(G)["chart"]["open"])
 
-    @case("[G17] a wrong secret, and a different file, are diagnosed")
+    @case("[G17] a different file is diagnosed")
     def _():
-        with party("g17", 1, create_key=KEY):
+        with party("g17", 1):
             G = gui("g17Guest")
-            start(G, hostname=G, file=MEDIA, room="g17", secret="wrong" + SECRET)
-            until(lambda: status(G).startswith("Diagnosis"), BOOT)
-            ok("the relay rejected the secret", status(G) == "Diagnosis: the relay rejected this room or secret. Check the invite and start again.", status(G))
             _, diff = variants()
-            start(G, secret=SECRET, file=diff)
+            start(G, hostname=G, file=diff, room="g17", secret=SECRET)
             until(lambda: status(G) == NOT_THE_SAME_VIDEO, BOOT)
             ok("the relay rejected the file", status(G) == NOT_THE_SAME_VIDEO, status(G))
             rows = json.dumps((ui(G)["refusal"] or {}).get("rows"))
             ok("and it shows what each plays", os.path.basename(MEDIA) in rows and os.path.basename(diff) in rows, rows)
             ok(f"{G}'s party ended", until(lambda: ui(G)["form"]["shown"]))
 
-    @case("[G17b] opening a new party without the create key is diagnosed, not left waiting")
-    def _():
-        G = gui("g17b")
-        start(G, hostname=G, file=MEDIA, room="", secret="")
-        until(lambda: status(G).startswith("Diagnosis"), BOOT)
-        ok("it asks for the create key", status(G) == "Diagnosis: this relay needs a create key to open a new party. Add it in Settings and start again.", status(G))
-        ok(f"{G}'s party ended", until(lambda: ui(G)["form"]["shown"]))
-
     @case("[G17c] a relay that is rate limiting, or full, says so instead of \"Lost the relay\"")
     def _():
-        G = gui("g17c")
         busy = {"status": 429}
 
         class Busy(http.server.BaseHTTPRequestHandler):
@@ -320,7 +303,8 @@ def gui_suite():
         refusing = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Busy)
         threading.Thread(target=refusing.serve_forever, daemon=True).start()
         on_end(refusing.shutdown)
-        start(G, hostname=G, file=MEDIA, relay=f"ws://127.0.0.1:{refusing.server_address[1]}", room="busy", secret="busy")
+        G = gui("g17c", relay=f"ws://127.0.0.1:{refusing.server_address[1]}")
+        start(G, hostname=G, file=MEDIA, room="busy", secret="busy")
         ok("a rate limit is named", until(lambda: status(G) == "This relay has had too many attempts from your network. Trying again; it clears within the hour.", BOOT), status(G))
         busy["status"] = 503
         ok("so is a full relay", until(lambda: status(G) == "The relay is full right now. Trying again…", BOOT), status(G))
@@ -330,7 +314,8 @@ def gui_suite():
         part("[G17f] a relay that takes the connection and never answers: mpv is ready, and it is not in yet")
         silent = socket.create_server(("127.0.0.1", 0))  # never accepts: the handshake waits
         on_end(silent.close)
-        start(G, hostname=G, file=MEDIA, relay=f"ws://127.0.0.1:{silent.getsockname()[1]}", room="silent", secret="silent")
+        G = gui("g17f", relay=f"ws://127.0.0.1:{silent.getsockname()[1]}")
+        start(G, hostname=G, file=MEDIA, room="silent", secret="silent")
         must("its mpv is ready", until(lambda: booted(G), BOOT), log(G)[-300:])
         ok("it says it is connecting", until(lambda: status(G) == "Connecting to the relay…"), status(G))
         end(G)
@@ -392,21 +377,11 @@ def gui_suite():
         click(G, "more:0")
         ok("Show less folds it again", len(ui(G)["history"][0]["videos"]) == 1, str(ui(G)["history"][0]))
 
-    @case("[G18] a guest who comes first waits for the host, then gets in by itself")
-    def _():
-        H, G = gui("g18Host", key=KEY), gui("g18Guest")
-        start(G, hostname=G, file=MEDIA, room="g18", secret="g18secret")
-        until(lambda: status(G).startswith("Waiting"), BOOT)
-        ok(f"{G} is waiting for the host", status(G) == "Waiting for the host to open this room. It starts by itself once they're in.", status(G))
-        start(H, hostname=H, file=MEDIA, room="g18", secret="g18secret")
-        must(f"{H} opened it", joined(H), status(H))
-        must(f"{G} got in", joined(G), status(G))
-
     @case("[G19] losing the relay shows on both, both play on, and both come back")
     def _():
         # a relay of its own, since this one dies; delayed like the phase's under --jitter
         port = free_port()
-        own = [launch_relay({"CREATE_KEY": KEY}, port)]
+        own = [launch_relay(None, port)]
         on_end(lambda: own[0].kill())
         until(lambda: listening(port))
         url = f"ws://127.0.0.1:{port}"
@@ -414,7 +389,7 @@ def gui_suite():
             hop = free_port()
             on_end(lag(hop, port, jitter).close)
             url = f"ws://127.0.0.1:{hop}"
-        H, G = gui("g19Host", key=KEY, relay=url), gui("g19Guest", relay=url)
+        H, G = gui("g19Host", relay=url), gui("g19Guest", relay=url)
         start(H, hostname=H, file=MEDIA, room="g19", secret="g19secret")
         must(f"{H} is in", joined(H), status(H))
         start(G, hostname=G, file=MEDIA, room="g19", secret="g19secret")
@@ -429,7 +404,7 @@ def gui_suite():
             ok(f"{n} plays on, and its feed says so", until(lambda: "lost the relay, reconnecting" in feed(n))
                and get(n, "pause") is False, str(feed(n)[:3]))
         ok(f"{G} can't chat meanwhile", ui(G)["chat"]["away"] and "send is disabled" in refused(G, "send"))
-        own[0] = launch_relay({"CREATE_KEY": KEY}, port)
+        own[0] = launch_relay(None, port)
         until(lambda: all(status(n).startswith("You're in") for n in (H, G)), 40)
         for n in (H, G):
             must(f"{n} is back in", status(n).startswith("You're in"), status(n))
@@ -439,7 +414,7 @@ def gui_suite():
 
     @case("[G19b] an invite ticks the box, so a playlist party can't be missed by accident")
     def _():
-        H, G = gui("g19bHost", key=KEY), gui("g19bGuest")
+        H, G = gui("g19bHost"), gui("g19bGuest")
         fill(H, playlist=True)
         start(H, hostname=H, file=f"{folder}/e2.mkv", room="", secret="")
         must(f"{H} is in", joined(H), status(H))
@@ -472,12 +447,12 @@ def gui_suite():
         go(G)
         until(lambda: status(G) == NOT_THE_SAME_FOLDER, BOOT)
         ok("with another folder, it says the folders differ", status(G) == NOT_THE_SAME_FOLDER, status(G))
-        fill(G, invite="-relay ws://example.invalid -room r -secret s")
+        fill(G, invite="-relay -room r -secret s")
         ok("an invite with no playlist unticks it", not ui(G)["form"]["playlist"])
 
-    @case("[G19c] Continue: the same room again, each from where it stopped (videos are 12s), then the key holder's spot")
+    @case("[G19c] Continue: the same room again, each from where it stopped (videos are 12s), then the first one back's spot")
     def _():
-        H, G = gui("g19cHost", key=KEY), gui("g19cGuest")
+        H, G = gui("g19cHost"), gui("g19cGuest")
         for n in (H, G):
             fill(n, playlist=True)
         start(H, hostname=H, file=f"{folder}/e1.mkv", room="g19c", secret="g19csecret")
@@ -499,18 +474,17 @@ def gui_suite():
         parties = len(state(H)["history"])
         ok("each remembers where it stopped", [state(n)["history"][-1].get("stopped") for n in (H, G)] == [{"entry": "e2.mkv", "at": 6}, {"entry": "e2.mkv", "at": 3}], str([state(n)["history"][-1].get("stopped") for n in (H, G)]))
         press_continue(G)
-        ok(f"{G}, with no key, waits for the key holder to open the room", until(lambda: status(G).startswith("Waiting"), BOOT), status(G))
+        must(f"{G} is back in", joined(G), status(G))
+        ok(f"{G}, first back, opens on e2.mkv at its own 3s", until(lambda: get(G, "filename") == "e2.mkv" and near(get(G, "time-pos"), 3, 0.2)), f'{get(G, "filename")} {get(G, "time-pos")}')
         tab(G, "history")
         why = refused(G, "history:0")
         ok("Continue can't be pressed during a party", "is disabled" in why, f"{why!r} running={ui(G)['running']} status={status(G)!r}")
         press_continue(H)
         must(f"{H} is back in", joined(H), status(H))
-        ok(f"{H} opens on e2.mkv at 6s", until(lambda: get(H, "filename") == "e2.mkv" and near(get(H, "time-pos"), 6, 0.2)), f'{get(H, "filename")} {get(H, "time-pos")}')
         ok("the same party moved to the top, not a new one", len(state(H)["history"]) == parties and state(H)["history"][-1]["room"] == "g19c" and "ended" not in state(H)["history"][-1], str(state(H)["history"][-1]))
-        must(f"{G} got in by itself", joined(G), status(G))
-        ok(f"{G} takes the key holder's spot, not its own 3s", until(lambda: get(G, "filename") == "e2.mkv" and near(get(G, "time-pos"), 6, 0.2)), f'{get(G, "filename")} {get(G, "time-pos")}')
+        ok(f"{H} takes {G}'s spot, not its own 6s", until(lambda: get(H, "filename") == "e2.mkv" and near(get(H, "time-pos"), 3, 0.2)), f'{get(H, "filename")} {get(H, "time-pos")}')
         must("the join is over", quiet((H, G)))
-        ok(f"{H} stayed there", near(get(H, "time-pos"), 6, 0.2), get(H, "time-pos"))
+        ok(f"{G} stayed there", near(get(G, "time-pos"), 3, 0.2), get(G, "time-pos"))
         setp(H, "playlist-pos", 2)
         ok("the next file starts at its beginning", until(lambda: all(get(n, "filename") == "e3.mkv" and near(get(n, "time-pos"), 0, 1) for n in (H, G))), str([get(n, "time-pos") for n in (H, G)]))
         must("the move is over", quiet((H, G)))
@@ -525,7 +499,7 @@ def gui_suite():
 
     @case("[G19d] Continue a torrent: the same file of it, by the name mpv reported, at the same second")
     def _():
-        H = gui("g19dHost", key=KEY)
+        H = gui("g19dHost")
         pack = f"{RUN}/guipack"
         os.makedirs(pack)
         for name in ("e1.mkv", "Part 2 #b.mkv"):
@@ -545,7 +519,7 @@ def gui_suite():
 
     @case("[G19e] with keep-open=always mpv stays on a file it finished, and Continue starts the next one")
     def _():
-        H = gui("g19eHost", key=KEY)
+        H = gui("g19eHost")
         save_settings(H, mpvFlags=f"{MPVFLAGS} --keep-open=always")
         fill(H, playlist=True)
         start(H, hostname=H, file=f"{folder}/e1.mkv", room="g19e", secret="g19esecret")
@@ -564,7 +538,7 @@ def gui_suite():
     @case("[G20] a peer-to-peer party after one over the relay: the invite switches the guest to Peer-to-Peer")
     def _():
         # the guest closes its window for real at [G24]: a display of its own, so it is the only window
-        H, G = gui("g20Host", key=KEY), gui("g20Guest", portal=False, display=xvfb())
+        H, G = gui("g20Host"), gui("g20Guest", portal=False, display=xvfb())
         hport, gport = free_port(), free_port()
         # the party over the internet that [G23]'s history starts with
         start(H, hostname=H, file=MEDIA, room="g20", secret="g20secret")
@@ -646,9 +620,9 @@ def gui_suite():
         G2 = launch_gui(G, tag=f"{G}2", portal=False)
         on_end(lambda: kill_gui(G2))
         f = ui(G2)["form"]
-        ok("the name, relay and Wi-Fi port are filled in", (f["hostname"], f["relay"], f["port"], f["local"]) == (G, RELAY_URL, str(gport), True), str(f))
+        ok("the name and Wi-Fi port are filled in", (f["hostname"], f["port"], f["local"]) == (G, str(gport), True), str(f))
         s = ui(G2)["settings"]
-        ok("the settings are kept", (s["mpvFlags"], s["relay"]) == (MPVFLAGS, RELAY_URL), str(s))
+        ok("the settings are kept", s["mpvFlags"] == MPVFLAGS, str(s))
         ok("the history is kept", len(ui(G2)["history"]) == count, str(len(ui(G2)["history"])))
 
         part("[G26] a party's trash can asks, then deletes only that party")

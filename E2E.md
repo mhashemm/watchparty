@@ -40,8 +40,8 @@ real 30s ping, the 10s pong timeout and the 10s grace.
   - **What only real input shows** (focus, Escape, a press outside, the window
     manager's close) goes through `x_click`, `x_key` and `x_close` on a display of the
     case's own (`launch_gui(display=xvfb())`), where its window is the only one.
-  - A case's GUIs come from `gui(name, key=)`: a folder of its own, relay, mpv flags
-    and the create key saved, killed when the case ends. Name them after the case.
+  - A case's GUIs come from `gui(name, key=, relay=)`: a folder of its own, its relay
+    (`WATCHPARTY_RELAY`) and mpv flags saved, killed when the case ends. Name them after the case.
   - Cleanup kills each GUI's process group: its mpv and a restarted GUI.
 - URL cases share one HTTP server (`Quiet`). Slow only your own client, by its user
   agent: `Quiet.held[agent]` seconds per request or `Quiet.rate[agent]` bytes/s, and

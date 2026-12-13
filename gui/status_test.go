@@ -32,7 +32,7 @@ func event(name, data string) string {
 }
 
 func relayForm() form {
-	return form{Mode: "relay", File: "/v/film.mkv", Relay: "ws://r"}
+	return form{Mode: "relay", File: "/v/film.mkv"}
 }
 
 func items(g *feedGroup) []string {
@@ -62,9 +62,9 @@ func TestStepsToGetIn(t *testing.T) {
 	if s := w.render(true, "", nil, false, at(0).Add(trailAfter)); len(s.trail) != 4 || s.trail[0] != (trailStop{"File", "now"}) {
 		t.Fatalf("trail after half a second: %+v", s.trail)
 	}
-	feed(w, 1, "your address to share is -relay ws://r -room AB -secret CD ")
+	feed(w, 1, "your address to share is -relay -room AB -secret CD ")
 	s = w.render(true, "", nil, false, at(1))
-	if s.text != "Connecting to the relay…" || s.invite != "-relay ws://r -room AB -secret CD" {
+	if s.text != "Connecting to the relay…" || s.invite != "-relay -room AB -secret CD" {
 		t.Fatalf("after the invite: %+v", s)
 	}
 	if s.trail[0].state != "done" || s.trail[1].state != "now" {
@@ -105,7 +105,6 @@ func TestPlanFor(t *testing.T) {
 func TestRelayTroubles(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ line, want string }{
-		{"relay: dial: room AB is not open yet: …", "Waiting for the host to open this room. It starts by itself once they're in."},
 		{"relay: dial: 429 Too Many Requests", "This relay has had too many attempts from your network. Trying again; it clears within the hour."},
 		{"relay: dial: 503 Service Unavailable", "The relay is full right now. Trying again…"},
 		{"relay: disconnected", "Lost the relay. Reconnecting…"},
@@ -287,9 +286,7 @@ func TestDiagnoses(t *testing.T) {
 	}{
 		{"rejected by relay: not the same file", false, "Diagnosis: your video is not the same file as the party's. Pick the same video and start again. If the party is watching a whole folder, tick the box under File."},
 		{"rejected by relay: not the same file", true, "Diagnosis: this folder doesn't match the party's. Everyone needs the same videos in the same order, with the box ticked."},
-		{"rejected by relay: the room did not open", false, "Diagnosis: nobody opened this room for 30 minutes. Start again once someone with the create key is in."},
-		{"rejected by relay: opening a room needs -createKey", false, "Diagnosis: this relay needs a create key to open a new party. Add it in Settings and start again."},
-		{"rejected by relay: wrong secret", false, "Diagnosis: the relay rejected this room or secret. Check the invite and start again."},
+		{"rejected by relay: 400 Bad Request; check -room", false, "Diagnosis: the relay rejected this room. Check the invite, or keep a room's name to 64 characters, and start again."},
 		{`exec: "mpv": executable file not found in $PATH`, false, "Diagnosis: mpv isn't installed, or this app can't find it. Install mpv, or choose mpv on the Settings page."},
 		{"the disk is full", false, "Diagnosis: the disk is full. The patient chart below has the details."},
 	} {
@@ -347,18 +344,16 @@ func TestHistoryWords(t *testing.T) {
 			t.Errorf("partyTitle(%+v, %d) = %q, want %q", c.p, c.files, got, c.want)
 		}
 	}
-	now := t0
-	ok := session{Mode: "relay", Room: "R", Secret: "S", Started: now.Add(-forgetAfter + time.Hour)}
-	if !continuable(ok, now) {
-		t.Error("a young relay party can't continue")
+	ok := session{Mode: "relay", Room: "R", Secret: "S", Started: t0.AddDate(-1, 0, 0)}
+	if !continuable(ok) {
+		t.Error("a relay party from a year ago can't continue")
 	}
 	for _, p := range []session{
-		{Mode: "direct", Room: "R", Secret: "S", Started: now},
-		{Mode: "relay", Secret: "S", Started: now},
-		{Mode: "relay", Room: "R", Secret: "S", Started: now, Finished: true},
-		{Mode: "relay", Room: "R", Secret: "S", Started: now.Add(-2 * forgetAfter), Ended: now.Add(-forgetAfter)},
+		{Mode: "direct", Room: "R", Secret: "S", Started: t0},
+		{Mode: "relay", Secret: "S", Started: t0},
+		{Mode: "relay", Room: "R", Secret: "S", Started: t0, Finished: true},
 	} {
-		if continuable(p, now) {
+		if continuable(p) {
 			t.Errorf("continuable: %+v", p)
 		}
 	}
@@ -369,8 +364,8 @@ func TestHistoryWords(t *testing.T) {
 
 func TestInviteFields(t *testing.T) {
 	t.Parallel()
-	mode, f, pl, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay ws://r -room AB -secret CD -playlist")
-	if mode != "relay" || !filled || !pl || f["relay"] != "ws://r" || f["room"] != "AB" || f["secret"] != "CD" {
+	mode, f, pl, filled := inviteFields("2026/11/26 21:04:00 your address to share is -relay -room AB -secret CD -playlist")
+	if mode != "relay" || !filled || !pl || f["room"] != "AB" || f["secret"] != "CD" {
 		t.Fatalf("relay invite: %q %v %v %v", mode, f, pl, filled)
 	}
 	mode, f, pl, filled = inviteFields("-addrs 1.2.3.4:6969 -secret S")

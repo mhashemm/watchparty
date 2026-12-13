@@ -38,12 +38,12 @@ type partyNow struct {
 
 // partyTab is the Party tab's widgets and what they remember between frames.
 type partyTab struct {
-	invite, hostname, file, relay, room, secret, addrs, psecret, port widget.Editor
-	playlist, local                                                   widget.Bool
-	mode                                                              widget.Enum
-	browse, goButton                                                  widget.Clickable
-	inviteFilled                                                      bool
-	err                                                               string
+	invite, hostname, file, room, secret, addrs, psecret, port widget.Editor
+	playlist, local                                            widget.Bool
+	mode                                                       widget.Enum
+	browse, goButton                                           widget.Clickable
+	inviteFilled                                               bool
+	err                                                        string
 
 	status, inviteText, chartText widget.Selectable
 	detail                        richtext.InteractiveText
@@ -75,7 +75,7 @@ type emojiButton struct {
 
 func newPartyTab() *partyTab {
 	t := &partyTab{feed: map[*feedGroup]*widget.Clickable{}, copyLabel: "Copy invite"}
-	for _, e := range []*widget.Editor{&t.hostname, &t.file, &t.relay, &t.room, &t.secret, &t.addrs, &t.psecret, &t.port} {
+	for _, e := range []*widget.Editor{&t.hostname, &t.file, &t.room, &t.secret, &t.addrs, &t.psecret, &t.port} {
 		e.SingleLine = true
 	}
 	t.secret.Mask, t.psecret.Mask = '•', '•'
@@ -92,9 +92,9 @@ func newPartyTab() *partyTab {
 
 // form is the Party form as the app starts it.
 func (t *partyTab) form(s settings) form {
-	f := form{Mode: t.mode.Value, File: t.file.Text(), Hostname: t.hostname.Text(), Relay: t.relay.Text(), Room: t.room.Text(),
+	f := form{Mode: t.mode.Value, File: t.file.Text(), Hostname: t.hostname.Text(), Room: t.room.Text(),
 		Secret: t.secret.Text(), Local: t.local.Value, Playlist: t.playlist.Value, Port: t.port.Text(), Addrs: t.addrs.Text(),
-		CreateKey: s.CreateKey, CacheDir: s.CacheDir, PPort: s.PPort, Mpv: s.Mpv, MpvFlags: s.MpvFlags}
+		CacheDir: s.CacheDir, PPort: s.PPort, Mpv: s.Mpv, MpvFlags: s.MpvFlags}
 	if f.Mode == "direct" {
 		f.Secret = t.psecret.Text()
 	}
@@ -108,7 +108,7 @@ func (t *partyTab) fillInvite() {
 		t.inviteFilled = false
 		return
 	}
-	eds := map[string]*widget.Editor{"relay": &t.relay, "room": &t.room, "secret": &t.secret, "addrs": &t.addrs, "psecret": &t.psecret}
+	eds := map[string]*widget.Editor{"room": &t.room, "secret": &t.secret, "addrs": &t.addrs, "psecret": &t.psecret}
 	for k, v := range fields {
 		eds[k].SetText(v)
 	}
@@ -217,7 +217,7 @@ func (v *view) partyForm(gtx C, t *partyTab, running bool) D {
 				return v.field(gtx, "Got an invite? Paste it here", func(gtx C) D {
 					// a textarea is inline: its line keeps the text's descent under it
 					return layout.Inset{Bottom: unit.Dp(float32(v.th.lineBox(gtx, tBody).below) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx C) D {
-						return v.input(gtx, &t.invite, "-relay ws://… -room … -secret …   or   -addrs 192.168.1.5:6969 -secret …", 12, 2, false)
+						return v.input(gtx, &t.invite, "-relay -room … -secret …   or   -addrs 192.168.1.5:6969 -secret …", 12, 2, false)
 					})
 				}, hint)
 			}),
@@ -295,9 +295,6 @@ func goLabel(running bool) string {
 
 func (v *view) relayFields(gtx C, t *partyTab) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx C) D {
-			return v.field(gtx, "Relay address", func(gtx C) D { return v.input(gtx, &t.relay, "ws://example.com:8080", 12, 1, false) }, "")
-		}),
 		layout.Rigid(func(gtx C) D {
 			return pair(gtx,
 				func(gtx C) D {

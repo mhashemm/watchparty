@@ -167,18 +167,6 @@ def relay_suite():
                 stop(far)
                 hop.close()
 
-    @case("[R11] a wrong secret is refused and the node gives up instead of retrying")
-    def _():
-        with party("r11", 2) as P:
-            bad = "r11-bad"
-            launch(bad, room="r11", secret="wrongsecret")
-            nodes[bad]["proc"].wait(timeout=30)
-            ok("the bad-secret node exited", nodes[bad]["proc"].poll() is not None)
-            ok("it was told 403", "403" in log(bad), "a wrong secret must not upgrade")
-            ok("once", log(bad).count("rejected by relay") == 1, log(bad)[-300:])
-            ok("it did not retry forever", log(bad).count("relay: dial") <= 1, "403 is permanent")
-            ok("nobody in the room saw it join", not any(bad in known(n) for n in P))
-
     @case("[R11b] a joiner playing a different file is refused; the same file renamed is not")
     def _():
         with party("r11b", 2) as P:

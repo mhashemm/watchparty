@@ -17,15 +17,13 @@ const (
 )
 
 type settings struct {
-	Hostname  string `json:"hostname"`
-	Relay     string `json:"relay"`
-	Mpv       string `json:"mpv"`
-	MpvFlags  string `json:"mpvFlags"`
-	CreateKey string `json:"createKey"`
-	CacheDir  string `json:"cacheDir"`
-	PPort     string `json:"pport"`
-	Local     bool   `json:"local"`
-	Port      string `json:"port"`
+	Hostname string `json:"hostname"`
+	Mpv      string `json:"mpv"`
+	MpvFlags string `json:"mpvFlags"`
+	CacheDir string `json:"cacheDir"`
+	PPort    string `json:"pport"`
+	Local    bool   `json:"local"`
+	Port     string `json:"port"`
 	// MpvPicker is when mpv's reaction picker shows (mpv.PickerModes, "" the default); the
 	// GUI's always does
 	MpvPicker string `json:"mpvPicker,omitempty"`
@@ -50,7 +48,6 @@ type session struct {
 	Ended    time.Time `json:"ended,omitzero"`
 	File     string    `json:"file"`
 	Mode     string    `json:"mode"`
-	Relay    string    `json:"relay,omitempty"`
 	Room     string    `json:"room,omitempty"`
 	Playlist bool      `json:"playlist,omitempty"`
 	Secret   string    `json:"secret,omitempty"`
@@ -114,9 +111,26 @@ func openStore(path string) *store {
 	var history []session
 	if b, err := os.ReadFile(s.historyPath); err == nil && json.Unmarshal(b, &history) == nil {
 		s.History = history
+		if migrateRelay(s.History) {
+			s.saveHistory()
+		}
 	}
 	s.trimHistory()
 	return s
+}
+
+// migrateRelay rewrites a history from before the relay was built in, and says whether it
+// did: an invite's "-relay <address>" becomes "-relay", and the save that follows drops each
+// party's "relay". Every party is taken to be from the built-in relay. Remove it once those
+// histories are gone.
+func migrateRelay(history []session) (changed bool) {
+	for i, sess := range history {
+		f := strings.Fields(sess.Invite)
+		if j := slices.Index(f, "-relay"); j >= 0 && j+1 < len(f) && !strings.HasPrefix(f[j+1], "-") {
+			history[i].Invite, changed = strings.Join(slices.Delete(f, j+1, j+2), " "), true
+		}
+	}
+	return changed
 }
 
 func (s *store) trimHistory() {
@@ -165,9 +179,6 @@ func (s *store) begin(f form) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Settings.Hostname = strings.TrimSpace(f.Hostname)
-	if s.Settings.Relay == "" && f.Mode == "relay" {
-		s.Settings.Relay = strings.TrimSpace(f.Relay)
-	}
 	if f.Mode == "direct" {
 		s.Settings.Local = f.Local
 		if p := strings.TrimSpace(f.Port); p != "" {
@@ -185,7 +196,7 @@ func (s *store) begin(f form) int {
 	}
 	sess := session{Started: time.Now(), File: strings.TrimSpace(f.File), Playlist: f.Playlist, Mode: f.Mode, Secret: strings.TrimSpace(f.Secret), People: []string{}}
 	if f.Mode == "relay" {
-		sess.Relay, sess.Room = strings.TrimSpace(f.Relay), strings.TrimSpace(f.Room)
+		sess.Room = strings.TrimSpace(f.Room)
 	} else {
 		sess.Addrs = strings.TrimSpace(f.Addrs)
 	}

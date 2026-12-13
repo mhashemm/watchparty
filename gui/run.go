@@ -236,7 +236,6 @@ func (v *view) load() {
 	v.settings, v.parties = st.settings, st.history
 	t := v.party
 	t.hostname.SetText(st.settings.Hostname)
-	t.relay.SetText(st.settings.Relay)
 	t.port.SetText(st.settings.Port)
 	t.local.Value = st.settings.Local
 	v.prefs.load(st.settings)

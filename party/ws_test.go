@@ -48,7 +48,7 @@ func newRelayConn(addr string, incoming chan mpv.IncomingMessage) *relayConn {
 		// a test that doesn't read it still drops connections, and Connect tells mpv
 		incoming = make(chan mpv.IncomingMessage, 16)
 	}
-	return &relayConn{addr: addr, room: "room", secret: "secret", hostname: "me", id: "i1", session: "s1", incoming: incoming, retry: time.Millisecond, wait: time.Hour, up: make(chan struct{}, 1)}
+	return &relayConn{addr: addr, room: "room", secret: "secret", hostname: "me", id: "i1", session: "s1", incoming: incoming, retry: time.Millisecond, up: make(chan struct{}, 1)}
 }
 
 func waitDone(t *testing.T, done <-chan struct{}, what string) {
@@ -60,12 +60,11 @@ func waitDone(t *testing.T, done <-chan struct{}, what string) {
 	}
 }
 
-// A wrong secret never becomes right, and retrying it only burns the relay's rate
-// limiter, so 403 and 400 must end the party instead of looping. So must 409: the
-// room plays another file, and this one never becomes it.
+// A request the relay refuses never becomes right, so 400 must end the party instead of
+// looping. So must 409: the room plays another file, and this one never becomes it.
 func TestRejectionEndsTheParty(t *testing.T) {
 	t.Parallel()
-	for _, status := range []int{http.StatusForbidden, http.StatusBadRequest, http.StatusConflict} {
+	for _, status := range []int{http.StatusBadRequest, http.StatusConflict} {
 		addr := stub(t, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
 		r := newRelayConn(addr, nil)
 
@@ -110,33 +109,6 @@ func TestRefusalForTheFileKeepsWhatTheRoomPlays(t *testing.T) {
 	}
 }
 
-// 401 is a guest who arrived before the host opened the room. They must wait, not
-// exit, and get in once the room exists.
-func TestNotOpenYetKeepsRetrying(t *testing.T) {
-	t.Parallel()
-	joined := make(chan struct{})
-	addr := stub(t, func(n int, w http.ResponseWriter, r *http.Request) {
-		if n == 1 {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		conn := accept(t, w, r)
-		close(joined)
-		conn.Read(r.Context())
-	})
-	r := newRelayConn(addr, nil)
-	c, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
-	go r.Connect(c, cancel)
-
-	waitDone(t, joined, "never redialled after 401")
-	if c.Err() != nil {
-		t.Fatal("401 ended the party")
-	}
-}
-
-// A rate limit and a full relay both pass, so the node keeps trying, and its log says
-// which it is: the GUI showed either as a lost connection.
 func TestABusyRelayIsRetriedAndNamed(t *testing.T) {
 	t.Parallel()
 	for status, want := range map[int]string{
@@ -154,78 +126,13 @@ func TestABusyRelayIsRetriedAndNamed(t *testing.T) {
 			conn.Read(r.Context())
 		})
 		r := newRelayConn(addr, nil)
-		if _, _, err := r.dialOnce(context.Background()); err == nil || errors.Is(err, errRejected) || !strings.HasPrefix(err.Error(), want) {
+		if _, err := r.dial(context.Background()); err == nil || errors.Is(err, errRejected) || !strings.HasPrefix(err.Error(), want) {
 			t.Fatalf("%d: got %v, want a retryable error starting %q", status, err, want)
 		}
 		c, cancel := context.WithCancelCause(context.Background())
 		defer cancel(nil)
 		go r.Connect(c, cancel)
 		waitDone(t, joined, "never redialled a busy relay")
-	}
-}
-
-// Nobody opening the room (a fake invite, a host who never comes) must not keep the
-// node waiting forever. The wait counts from the first 401, and a connection resets it.
-func TestNotOpenGivesUpAfterAWhile(t *testing.T) {
-	t.Parallel()
-	const wait = 50 * time.Millisecond
-	var connected atomic.Int64
-	addr := stub(t, func(n int, w http.ResponseWriter, r *http.Request) {
-		if n != 2 {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		// outlast the wait the first 401 started, so only a reset keeps the node going
-		time.Sleep(2 * wait)
-		conn := accept(t, w, r)
-		connected.Store(time.Now().UnixNano())
-		conn.Close(websocket.StatusGoingAway, "relay restarting")
-	})
-	r := newRelayConn(addr, nil)
-	r.wait = wait
-
-	c, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
-	returned := make(chan struct{})
-	go func() {
-		r.Connect(c, cancel)
-		close(returned)
-	}()
-	waitDone(t, returned, "Connect kept waiting for a room that never opened")
-	if c.Err() == nil {
-		t.Fatal("Connect gave up without ending the party")
-	}
-	if connected.Load() == 0 {
-		t.Fatal("gave up before the room ever opened")
-	}
-	if waited := time.Since(time.Unix(0, connected.Load())); waited < wait {
-		t.Fatalf("gave up %s after the connection, before its own %s of 401s", waited, wait)
-	}
-}
-
-// A generated room is known to nobody else, so no host is coming to open it: waiting
-// would look like a working party that no one can ever join.
-func TestOpeningARoomWithoutTheKeyEndsTheParty(t *testing.T) {
-	t.Parallel()
-	addr := stub(t, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
-	r := newRelayConn(addr, nil)
-	r.creating = true
-
-	_, err := r.dial(context.Background())
-	if !errors.Is(err, errRejected) || !strings.Contains(err.Error(), "-createKey") {
-		t.Fatalf("got %v, want errRejected naming -createKey", err)
-	}
-
-	c, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
-	returned := make(chan struct{})
-	go func() {
-		r.Connect(c, cancel)
-		close(returned)
-	}()
-	waitDone(t, returned, "Connect kept retrying a room nobody else can open")
-	if c.Err() == nil {
-		t.Fatal("Connect gave up without ending the party")
 	}
 }
 
@@ -512,39 +419,6 @@ func TestOpenedReachesMpvFirst(t *testing.T) {
 	}
 	if want := []string{"opened", "a", "a"}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("got %v, want %v: opened first, and only for the connection that opened the room", got, want)
-	}
-}
-
-// A keyless member of a room the relay remembers is held, not refused: it joins as soon
-// as the relay says a key holder opened the room, and gives up when the relay says the
-// room didn't open.
-func TestHeldUntilTheRoomOpens(t *testing.T) {
-	t.Parallel()
-	joined := make(chan struct{})
-	addr := stub(t, func(n int, w http.ResponseWriter, r *http.Request) {
-		if n == 1 {
-			w.Header().Set(wire.WaitingHeader, "yes")
-			accept(t, w, r).Close(wire.StatusRoomOpen, "room open")
-			return
-		}
-		conn := accept(t, w, r)
-		close(joined)
-		conn.Read(r.Context())
-	})
-	r := newRelayConn(addr, nil)
-	c, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
-	go r.Connect(c, cancel)
-	waitDone(t, joined, "never joined once the room opened")
-
-	addr = stub(t, func(_ int, w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(wire.WaitingHeader, "yes")
-		accept(t, w, r).Close(wire.StatusNotOpened, "room did not open")
-	})
-	r = newRelayConn(addr, nil)
-	_, err := r.dial(context.Background())
-	if !errors.Is(err, errRejected) || !strings.Contains(err.Error(), "did not open") {
-		t.Fatalf("got %v, want errRejected saying the room did not open", err)
 	}
 }
 
