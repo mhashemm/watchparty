@@ -188,8 +188,10 @@ def media_suite():
         hop = {"s": 1.5}  # slow enough at first that epG can act before epF's answer to its join arrives
         slow = lag(PORTS["upnpNode"], PORTS["relay"], lambda _: lambda: hop["s"])
         via = f"ws://127.0.0.1:{PORTS['upnpNode']}"
-        for n in ("epF", "epG"):
-            launch(n, room="crossing", media=f"{folder}/video3.mkv", relay=via, playlist=True)
+        # the first in opens the room, and epF must be it
+        launch("epF", room="crossing", media=f"{folder}/video3.mkv", relay=via, playlist=True)
+        must("epF opened the room", until(lambda: connected("epF"), BOOT))
+        launch("epG", room="crossing", media=f"{folder}/video3.mkv", relay=via, playlist=True)
         must("both are in", until(lambda: booted("epF") and booted("epG") and ("epG has joined" in osd("epF") or "epF has joined" in osd("epG")), BOOT))
         for n in ("epF", "epG"):
             resolve(n)

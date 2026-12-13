@@ -355,11 +355,14 @@ def app_mode(dark):
 def cli_suite():
     A, B, C = "winA", "winB", "winC"
     print("\n=== cli: three nodes through one relay, over mpv's named pipes ===")
-    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}", DB=os.path.join(RUN, "relay.db")),
+    relay = subprocess.Popen([RELAY_BIN], env=environ(ADDR=f"127.0.0.1:{PORTS['relay']}"),
                              stdout=open(os.path.join(RUN, "relay.log"), "wb"), stderr=subprocess.STDOUT)
     others_procs.append(relay)
+    # the first in opens the room: A, as the cases expect
     for n in (A, B, C):
         launch(n, "-relay", "-room", "winroom", "-secret", "winsecret")
+        if n == A:
+            until(lambda: "relay: connected" in log(A), BOOT)
     until(lambda: all(booted(n) for n in (A, B, C)), BOOT)
     for n in (A, B, C):
         resolve(n)
