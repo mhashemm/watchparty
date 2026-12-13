@@ -188,8 +188,8 @@ func TestThePickerFollowsTheSetting(t *testing.T) {
 func TestEveryReactionHasItsArt(t *testing.T) {
 	t.Parallel()
 	codes := Reactions()
-	if len(codes) != 26 {
-		t.Fatalf("%d reactions, want 26", len(codes))
+	if len(codes) != 27 {
+		t.Fatalf("%d reactions, want 27", len(codes))
 	}
 	for _, code := range codes {
 		svg := EmojiSVG(code)

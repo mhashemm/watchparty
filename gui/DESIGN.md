@@ -114,7 +114,7 @@ on, for scripts and emoji the bundled ones lack.
     three): rows like the feed's, newest first, yours in moss; the latest three, the rest under
     "All messages, N" (the user's own addition). On mpv, chat is top-right (option C of three).
   - **Reactions:** an outlined smiley (icon 1 of three, like WhatsApp's) beside Send opens one
-    row of the 26 emoji that scrolls sideways, the wheel too; a pick closes it. On mpv the same
+    row of the 27 emoji that scrolls sideways, the wheel too; a pick closes it. On mpv the same
     smiley shows bottom-right while the mouse moves and opens the row in the middle (C of
     three, one row the user's own change). The art is Twemoji's, drawn the same on both.
     Settings' "Reaction picker on mpv" (cards like the connection's, the user's ask): when the
