@@ -120,6 +120,14 @@ class Shipped(Wp3):
                 return None
             time.sleep(0.02)
 
+    def caught_up(self, m):
+        """Waits until every script message said so far is read, as a node has before it sends: a
+    go's seen naming an earlier one makes a setup step the person's, and its ack over. The
+    script answers in order, so its hello comes after them; a sleep would only make it likelier."""
+        i = m.mark()
+        m.send("script-message-to", self.NAME, "watchparty-hello")
+        self.wsnap(m, lambda s: s["kind"] == "hello", i, 5)
+
     def to(self, m, cmd, *args):
         """A go also says the number of the last script message read before it, as the node does;
     m.sent is how many lines had come then."""
@@ -253,6 +261,7 @@ class Shipped(Wp3):
                 pre = "no"
             second = base + 40 if seek == "S" else None
             tag = f"o{r}"
+            self.caught_up(m)
             i = m.mark()
             race(m, p, kind if kind != "none" else None, lambda: self.to(m, "wp-go", want, second if second else "-", "-", tag), off)
             k = self.wsnap(m, lambda s: s["kind"] == "ack" and s["id"] == tag, i)
@@ -326,6 +335,7 @@ class Shipped(Wp3):
                 time.sleep(0.05)
             m.speed = "1.500000" if new else "1.000000"
             tag = f"v{r}"
+            self.caught_up(m)
             i = m.mark()
             second = base + 40 if seek else None
             race(m, p, kind if kind != "none" else None, lambda: self.to(m, "wp-go", want, second if second else "-", "-", tag), off)
@@ -385,6 +395,7 @@ class Shipped(Wp3):
                 m.send("set_property", "playlist-pos", entry)
                 m.wait(lambda l: l.get("event") == "playback-restart", i, 5)
                 time.sleep(0.15)
+            self.caught_up(m)
 
         scens = ["none", ">", "<", "seek", "eof", "back", "key"]
         for r in range(rounds):
@@ -398,6 +409,7 @@ class Shipped(Wp3):
             tag, back = f"s{r}", f"b{r}"
             if scen == "eof":
                 setpos(m, num(m, "duration") - 0.3)
+                self.caught_up(m)
                 m.wait(reply(m.send("set_property", "pause", False)))
                 time.sleep(0.3 + off / 1000)
             i = m.mark()
