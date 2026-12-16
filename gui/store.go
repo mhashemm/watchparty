@@ -194,7 +194,13 @@ func (s *store) begin(f form) int {
 		s.saveHistory()
 		return len(s.History) - 1
 	}
-	sess := session{Started: time.Now(), File: strings.TrimSpace(f.File), Playlist: f.Playlist, Mode: f.Mode, Secret: strings.TrimSpace(f.Secret), People: []string{}}
+	// Started names the party (find): two begun within one tick of a coarse clock (Windows')
+	// would share it. Round(0) drops the monotonic reading, so it compares as saved
+	started := time.Now().Round(0)
+	for slices.ContainsFunc(s.History, func(h session) bool { return h.Started.Equal(started) }) {
+		started = started.Add(time.Nanosecond)
+	}
+	sess := session{Started: started, File: strings.TrimSpace(f.File), Playlist: f.Playlist, Mode: f.Mode, Secret: strings.TrimSpace(f.Secret), People: []string{}}
 	if f.Mode == "relay" {
 		sess.Room = strings.TrimSpace(f.Room)
 	} else {
