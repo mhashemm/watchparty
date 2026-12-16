@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -331,6 +332,24 @@ func TestALoggedLineReachesTheHistoryFile(t *testing.T) {
 	if got := openStore(path).History; len(got) != 1 || got[0].Room != "ROOM1" {
 		t.Fatalf("the file has %+v, want the room from the invite line", got)
 	}
+}
+
+// A party is named by when it started (find, deleteParty), so two begun within one tick of the
+// clock, as Windows' coarse one allows, must still start apart, saved and loaded too. synctest's
+// clock stands still, so both begin at one instant.
+func TestPartiesBegunAtOneInstantStillStartApart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "gui.json")
+		s := openStore(path)
+		s.begin(form{Mode: "relay", File: "/m/a.mkv"})
+		s.begin(form{Mode: "relay", File: "/m/b.mkv"})
+		for _, h := range [][]session{s.History, openStore(path).History} {
+			if len(h) != 2 || h[0].Started.Equal(h[1].Started) {
+				t.Fatalf("history %+v, want two parties started apart", h)
+			}
+		}
+	})
 }
 
 // Deleting a party moves the running one's index with it, or its lines would land in another
