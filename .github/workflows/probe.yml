@@ -7,7 +7,7 @@ name: probe
 # takes 15 to 35 minutes, too slow for every PR.
 on:
   schedule:
-    - cron: "0 0 * * 6"
+    - cron: "0 0 * * 4"
   workflow_dispatch:
 
 permissions:
