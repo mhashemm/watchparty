@@ -486,11 +486,19 @@ func TestAJoinNeverLandsInANewerRoom(t *testing.T) {
 // secret opens another room, and neither hears the other.
 func TestAnotherSecretIsAnotherRoom(t *testing.T) {
 	t.Parallel()
-	url := serve(t, newRelay(t, 100, 10, 10))
+	r := newRelay(t, 100, 10, 10)
+	url := serve(t, r)
 	a, _ := join(t, url, "room", "right", "a")
 	if first, code := opened(t, url, "room", "wrong", "b"); code != http.StatusSwitchingProtocols || !first {
 		t.Fatalf("another secret got %d, opened=%v; want a room of its own", code, first)
 	}
+	// the probe's room closes as it leaves; b joining it just before is sent back to redial
+	// ("room closed"), as a node would, and join doesn't redial
+	eventually(t, "the probe's room never closed", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return len(r.rooms) == 1
+	})
 	b, _ := join(t, url, "room", "wrong", "b")
 	d, _ := join(t, url, "room", "wrong", "d")
 	c, _ := join(t, url, "room", "right", "c")
