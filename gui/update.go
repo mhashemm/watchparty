@@ -139,7 +139,8 @@ func probe(ctx context.Context, name, cmd string) (path, version string) {
 	return path, version
 }
 
-// installSteps are the steps to install a tool by hand: what setup.nsi and install.sh do.
+// installSteps are the steps to install a tool by hand: what setup.nsi and install.sh do. No
+// link or folder ends a sentence: a double-click to copy one would take the full stop too.
 func installSteps(goos, name, appDir string) []string {
 	if goos != "windows" {
 		return []string{"Install Homebrew from brew.sh if you don't have it.", "Run brew install " + name + " in Terminal."}
@@ -148,11 +149,11 @@ func installSteps(goos, name, appDir string) []string {
 	var get []string
 	switch name {
 	case "mpv":
-		get = []string{"Download mpv-<version>-x86_64-w64-mingw32-full.zip from github.com/mpv-player/mpv/releases/latest.", "Unpack it into " + dir + "."}
+		get = []string{"From github.com/mpv-player/mpv/releases/latest download mpv-<version>-x86_64-w64-mingw32-full.zip.", "Make the folder " + dir + " and unpack it there."}
 	case "ffmpeg":
-		get = []string{"Download ffmpeg-<version>-essentials_build.zip from github.com/GyanD/codexffmpeg/releases/latest.", "Unpack what is inside its top folder into " + dir + "."}
+		get = []string{"From github.com/GyanD/codexffmpeg/releases/latest download ffmpeg-<version>-essentials_build.zip.", "Make the folder " + dir + " and unpack what is inside the zip's top folder there."}
 	default:
-		get = []string{"Download yt-dlp.exe from github.com/yt-dlp/yt-dlp/releases/latest into " + dir + "."}
+		get = []string{"Make the folder " + dir + " and download yt-dlp.exe from github.com/yt-dlp/yt-dlp/releases/latest into it."}
 	}
 	bin := dir
 	if name == "ffmpeg" {

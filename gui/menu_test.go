@@ -21,12 +21,14 @@ import (
 
 // fields is two text fields, 300×44, at (20, 20) and (20, 100), their text from 14 in and 12
 // down (a 2dp border, 12dp and 10dp padding), and a button at (20, 180), drawn through the
-// frame's layers in a 560×940 window. hidden leaves the first field out of a frame, disabled
-// draws it disabled; win and nextAt move the window's edge and the second field.
+// frame's layers in a 560×940 window; about, if set, is text to select between the fields.
+// hidden leaves the first field out of a frame, disabled draws it disabled; win and nextAt move
+// the window's edge and the second field.
 type fields struct {
 	v                *view
 	e, next          widget.Editor
 	button           widget.Clickable
+	about            string
 	clicked          int
 	router           input.Router
 	hidden, disabled bool
@@ -39,6 +41,7 @@ type fields struct {
 const (
 	menuText      = "Mo the cat"
 	fieldY, nextY = 40, 120
+	aboutY        = 82
 )
 
 func newFields(t *testing.T) *fields {
@@ -69,6 +72,11 @@ func (f *fields) frame() {
 		draw(&f.next, f.nextAt, false)
 		if f.button.Clicked(gtx) {
 			f.clicked++
+		}
+		if f.about != "" {
+			o := op.Offset(image.Pt(20, aboutY-10)).Push(gtx.Ops)
+			f.v.aboutText(gtx, "about", tCode, f.about)
+			o.Pop()
 		}
 		defer op.Offset(image.Pt(20, 180)).Push(gtx.Ops).Pop()
 		f.v.th.button(gtx, &f.button, bPlain, false, "Browse")
@@ -116,18 +124,25 @@ func (f *fields) open(t *testing.T, x float32) {
 // on either side, until it is over it.
 func (f *fields) row(t *testing.T, i int) f32.Point {
 	t.Helper()
+	p, ok := f.find(i)
+	if !ok {
+		t.Fatalf("no row of the menu is %s, or it is off", menuItems[i].label)
+	}
+	return p
+}
+
+func (f *fields) find(i int) (f32.Point, bool) {
 	at := f.v.menu.at
 	for _, x := range []int{at.X + 40, at.X - 40} {
 		for y := at.Y - 200; y < at.Y+200; y += 3 {
 			p := f32.Pt(float32(x), float32(y))
 			f.send(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: p})
 			if f.v.menu.items[i].Hovered() {
-				return p
+				return p, true
 			}
 		}
 	}
-	t.Fatalf("no row of the menu is %s, or it is off", menuItems[i].label)
-	return f32.Point{}
+	return f32.Point{}, false
 }
 
 // pick clicks item i of the open menu.
@@ -273,5 +288,92 @@ func TestTheFieldMenuTurnsBackFromTheWindowsEdges(t *testing.T) {
 	f.pick(t, 3)
 	if f.next.SelectionLen() != len(menuText) {
 		t.Errorf("Select all from the turned menu selected %d", f.next.SelectionLen())
+	}
+}
+
+// Text that can only be selected has the menu too, of Copy and Select all: a right-click on its
+// selection keeps it, one off it clears it. The text is of a size drawn scaled (exact), where
+// its own pixels aren't the window's.
+func TestSelectableTextHasTheMenuWithoutCutAndPaste(t *testing.T) {
+	t.Parallel()
+	const word, rest = `C:\mpv\mpv.exe`, " and more"
+	f := newFields(t)
+	f.about = word + rest
+	f.frame()
+	open := func(x float32) {
+		t.Helper()
+		f.press(pointer.ButtonSecondary, x, aboutY)
+		if e := f.v.menu.e; e == nil || e.Text() != f.about {
+			t.Fatalf("a right-click on the text at %v didn't open its menu", x)
+		}
+	}
+	copies := func(want string) {
+		t.Helper()
+		f.pick(t, 1)
+		if _, b, _ := f.router.WriteClipboard(); string(b) != want {
+			t.Errorf("Copy put %q on the clipboard, want %q", b, want)
+		}
+		if f.v.menu.e != nil {
+			t.Error("a pick left the menu open")
+		}
+	}
+	// a double-click selects the path, as the first word
+	f.press(pointer.ButtonPrimary, 60, aboutY)
+	f.at -= time.Second
+	f.press(pointer.ButtonPrimary, 60, aboutY)
+	open(60)
+	for _, i := range []int{0, 2} {
+		if _, ok := f.find(i); ok {
+			t.Errorf("the menu of text that can't be changed has %s", menuItems[i].label)
+		}
+	}
+	copies(word)
+	open(170) // on the rest, off the selection
+	if f.v.menu.e.SelectionLen() != 0 {
+		t.Error("a right-click off the selection kept it")
+	}
+	f.pick(t, 3) // Select all
+	open(170)
+	copies(word + rest)
+}
+
+// Every path, link and command in About can be selected: a right-click on each opens its menu.
+func TestAboutsPathsAndStepsCanBeSelected(t *testing.T) {
+	t.Parallel()
+	f := newFields(t)
+	f.v.tab, f.v.still = "settings", true
+	steps := []string{"Download it from github.com/mpv-player/mpv", `Unpack it into C:\mpv`}
+	f.v.about = about{version: "v1", storePath: "/home/you/.config/watchparty", tools: []tool{
+		{Name: "ffmpeg", Update: "Not found.", Steps: steps},
+		{Name: "yt-dlp", Version: "2026.11.20", Path: `C:\yt-dlp.exe`, Update: "Run yt-dlp -U in a terminal."},
+	}}
+	f.v.prefs.steps["ffmpeg"] = &widget.Bool{Value: true}
+	want := append([]string{"Not found.", `C:\yt-dlp.exe`, "Run yt-dlp -U in a terminal.", f.v.about.storePath}, steps...)
+	// the settings tab alone, from the top of a window tall enough for all of it
+	draw := func() {
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Now: time.Unix(100, 0), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(460, 1500)), Source: f.router.Source()}
+		f.v.layers(gtx, func(gtx C) {
+			gtx.Constraints.Min = image.Point{}
+			f.v.aboutSection(gtx, false)
+		})
+		f.router.Frame(&ops)
+	}
+	draw()
+	got := map[string]bool{}
+	for y := float32(0); y < 500; y += 8 {
+		f.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: f32.Pt(40, y)},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(40, y)})
+		draw()
+		if e := f.v.menu.e; e != nil {
+			got[e.Text()] = true
+			f.v.menu.e = nil
+			draw()
+		}
+	}
+	for _, s := range want {
+		if !got[s] {
+			t.Errorf("a right-click on %q opened no menu", s)
+		}
 	}
 }

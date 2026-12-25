@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"runtime"
+	"unicode/utf8"
 
 	"gioui.org/io/clipboard"
 	gioevent "gioui.org/io/event"
@@ -18,12 +19,24 @@ import (
 	"github.com/mhashemm/watchparty/gui/art"
 )
 
+// menuTarget is what a menu can be for: a field's *widget.Editor, or a *widget.Selectable, text
+// that can be selected but not changed.
+type menuTarget interface {
+	Text() string
+	SelectedText() string
+	SelectionLen() int
+	Selection() (start, end int)
+	SetCaret(start, end int)
+	ClearSelection()
+	Regions(start, end int, regions []widget.Region) []widget.Region
+}
+
 // fieldMenu is what a right-click on a text field opens: Cut, Copy, Paste and Select all,
-// which Gio's editor has only as keys. The field keeps the keys while it is open, so typing,
-// Tab and the shortcuts work as ever.
+// which Gio's editor has only as keys; on selectable text, Copy and Select all. The text keeps
+// the keys while it is open, so typing, Tab and the shortcuts work as ever.
 type fieldMenu struct {
-	// e is the field the open menu is for, nil while closed; at is its corner in the window
-	e  *widget.Editor
+	// e is the text the open menu is for, nil while closed; at is its corner in the window
+	e  menuTarget
 	at image.Point
 	// had: e has had the keys since the menu opened, which Gio may only say a frame later
 	had   bool
@@ -32,15 +45,16 @@ type fieldMenu struct {
 
 var menuItems = [4]struct{ label, key string }{{"Cut", "X"}, {"Copy", "C"}, {"Paste", "V"}, {"Select all", "A"}}
 
-// fieldTag tags the area over a field that sees the presses on it, its editor's too.
-type fieldTag struct{ e *widget.Editor }
+// fieldTag tags the area over a text that sees the presses on it, its widget's too.
+type fieldTag struct{ e menuTarget }
 
 // watchField puts an area over a field of size that sees every press on it and passes it on.
 // Its editor starts at origin and takes presses only inside text. A right-click focuses the
 // field, puts its caret there (or keeps the selection it landed on, for Cut and Copy) and opens
 // the menu, at the press in the window (presses). A left click on the padding around text, the
-// field too, focuses it with the caret nearest, as in a browser.
-func (v *view) watchField(gtx C, e *widget.Editor, size, origin image.Point, text image.Rectangle) {
+// field too, focuses it with the caret nearest, as in a browser. Selectable text is all text,
+// and shows no caret to put anywhere: a right-click off its selection only clears that.
+func (v *view) watchField(gtx C, e menuTarget, size, origin image.Point, text image.Rectangle) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: fieldTag{e}, Kinds: pointer.Press})
 		if !ok {
@@ -52,16 +66,16 @@ func (v *view) watchField(gtx C, e *widget.Editor, size, origin image.Point, tex
 		}
 		pt := image.Pt(int(p.Position.X), int(p.Position.Y))
 		at := pt.Sub(origin)
-		switch {
-		case p.Buttons == pointer.ButtonSecondary:
-			if !inSelection(e, at) {
-				c := caretAt(e, at)
-				e.SetCaret(c, c)
+		right := p.Buttons == pointer.ButtonSecondary
+		if right && !inSelection(e, at) || !right && !pt.In(text) {
+			e.ClearSelection()
+			if f, ok := e.(*widget.Editor); ok {
+				c := caretAt(f, at)
+				f.SetCaret(c, c)
 			}
+		}
+		if right {
 			v.menu.e, v.menu.at, v.menu.had = e, v.pressAt, false
-		case !pt.In(text):
-			c := caretAt(e, at)
-			e.SetCaret(c, c)
 		}
 		gtx.Execute(key.FocusCmd{Tag: e})
 	}
@@ -118,7 +132,7 @@ func (v *view) paintMenu(gtx C) {
 		}
 	}
 	selected := m.e.SelectionLen() > 0
-	off := [4]bool{!selected, !selected, false, m.e.Len() == 0}
+	off := [4]bool{!selected, !selected, false, m.e.Text() == ""}
 	rec := op.Record(gtx.Ops)
 	g := gtx
 	g.Constraints = layout.Constraints{Max: image.Pt(W, H)}
@@ -141,18 +155,18 @@ func (m *fieldMenu) pick(gtx C, i int) {
 	switch i {
 	case 0, 1: // Cut, Copy
 		gtx.Execute(clipboardWrite(e.SelectedText()))
-		if i == 0 {
-			e.Delete(1)
+		if f, ok := e.(*widget.Editor); ok && i == 0 {
+			f.Delete(1)
 		}
 	case 2: // Paste: the editor inserts it at its caret when the clipboard answers
 		gtx.Execute(clipboard.ReadCmd{Tag: e})
 	case 3: // Select all
-		e.SetCaret(0, e.Len())
+		e.SetCaret(0, utf8.RuneCountInString(e.Text()))
 	}
 }
 
 // inSelection is whether p, in e's coordinates, is on its selected text.
-func inSelection(e *widget.Editor, p image.Point) bool {
+func inSelection(e menuTarget, p image.Point) bool {
 	start, end := e.Selection()
 	if start == end {
 		return false
@@ -213,7 +227,11 @@ func menuLook(th *theme, gtx C, m *fieldMenu, off [4]bool) image.Point {
 	rec := op.Record(gtx.Ops)
 	d := th.box(gtx, box, func(gtx C) D {
 		var kids []layout.FlexChild
+		_, field := m.e.(*widget.Editor)
 		for i, it := range menuItems {
+			if !field && (i == 0 || i == 2) { // Cut and Paste are a field's
+				continue
+			}
 			kids = append(kids, layout.Rigid(func(gtx C) D {
 				return th.menuRow(gtx, &m.items[i], off[i], gtx.Dp(176), it.label, shortcut(it.key))
 			}))

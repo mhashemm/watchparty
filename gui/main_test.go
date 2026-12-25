@@ -48,14 +48,20 @@ func TestInstallStepsMatchTheInstaller(t *testing.T) {
 	t.Parallel()
 	app := `C:\Users\me\AppData\Local\Programs\watchparty`
 	for name, want := range map[string][]string{
-		"mpv":    {"mpv-<version>-x86_64-w64-mingw32-full.zip", "into " + app + `\mpv.`, "Add " + app + `\mpv to your Path`},
-		"ffmpeg": {"ffmpeg-<version>-essentials_build.zip", "top folder into " + app + `\ffmpeg.`, "Add " + app + `\ffmpeg\bin to your Path`},
-		"yt-dlp": {"yt-dlp.exe from github.com/yt-dlp/yt-dlp/releases/latest into " + app + `\yt-dlp.`, "Add " + app + `\yt-dlp to your Path`},
+		"mpv":    {"mpv-<version>-x86_64-w64-mingw32-full.zip", "the folder " + app + `\mpv and`, "Add " + app + `\mpv to your Path`},
+		"ffmpeg": {"ffmpeg-<version>-essentials_build.zip", "the folder " + app + `\ffmpeg and unpack what is inside the zip's top folder`, "Add " + app + `\ffmpeg\bin to your Path`},
+		"yt-dlp": {"the folder " + app + `\yt-dlp and`, "yt-dlp.exe from github.com/yt-dlp/yt-dlp/releases/latest", "Add " + app + `\yt-dlp to your Path`},
 	} {
 		steps := strings.Join(installSteps("windows", name, app), "\n")
 		for _, w := range want {
 			if !strings.Contains(steps, w) {
 				t.Errorf("%s's steps lack %q:\n%s", name, w, steps)
+			}
+		}
+		// a double-click selects up to the next space, so a full stop would be copied too
+		for _, w := range strings.Fields(steps) {
+			if strings.ContainsAny(w, `/\`) && strings.ContainsAny(w[len(w)-1:], ".,:;") {
+				t.Errorf("%s's steps have %q, which copies with its punctuation", name, w)
 			}
 		}
 	}
