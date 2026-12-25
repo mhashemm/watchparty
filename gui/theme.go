@@ -237,8 +237,9 @@ func (th *theme) lineBox(gtx C, st textStyle) lineBox {
 	return lb
 }
 
-// selectable is text that can be selected and copied, like the page's code and status.
-func (th *theme) selectable(gtx C, sel *widget.Selectable, st textStyle, s string) D {
+// selectable is text that can be selected and copied, like the page's code and status, with
+// its menu on a right-click (menu.go).
+func (v *view) selectable(gtx C, sel *widget.Selectable, st textStyle, s string) D {
 	sel.Alignment = st.align
 	if st.anywhere {
 		sel.WrapPolicy = text.WrapGraphemes
@@ -247,9 +248,11 @@ func (th *theme) selectable(gtx C, sel *widget.Selectable, st textStyle, s strin
 		sel.SetText(s)
 	}
 	gtx.Constraints.Min.X = 0
-	return th.lineBox(gtx, st).place(gtx, func(gtx C, size, lineHeight unit.Sp) D {
+	return v.th.lineBox(gtx, st).place(gtx, func(gtx C, size, lineHeight unit.Sp) D {
 		sel.LineHeight, sel.LineHeightScale = lineHeight, 1
-		return sel.Layout(gtx, th.shaper, st.font, size, ink(gtx, st.color), colorOp(gtx, selection))
+		d := sel.Layout(gtx, v.th.shaper, st.font, size, ink(gtx, st.color), colorOp(gtx, selection))
+		v.watchField(gtx, sel, d.Size, image.Point{}, image.Rectangle{Max: d.Size})
+		return d
 	}, st.size)
 }
 

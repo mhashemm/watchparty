@@ -9,11 +9,7 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/x/richtext"
-	"gioui.org/x/styledtext"
 
 	"github.com/mhashemm/watchparty/gui/art"
 	"github.com/mhashemm/watchparty/mpv"
@@ -42,11 +38,12 @@ type settingsTab struct {
 	// versionNote replaces the version line: an update's failure, a restart under way
 	versionNote string
 	steps       map[string]*widget.Bool
-	pathText    richtext.InteractiveText
+	// texts is About's selectable texts, by what each is
+	texts map[string]*widget.Selectable
 }
 
 func newSettingsTab() *settingsTab {
-	t := &settingsTab{steps: map[string]*widget.Bool{}}
+	t := &settingsTab{steps: map[string]*widget.Bool{}, texts: map[string]*widget.Selectable{}}
 	for _, e := range []*widget.Editor{&t.mpv, &t.mpvFlags, &t.pport, &t.cacheDir} {
 		e.SingleLine = true
 	}
@@ -312,11 +309,27 @@ func (v *view) aboutSection(gtx C, running bool) D {
 		layout.Rigid(func(gtx C) D {
 			// .about p: the paragraph's margins, not a hint's
 			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
-				gtx.Constraints.Min.X = 0
-				return v.hintWithCode(gtx, &t.pathText, "Your name, settings and party history are saved on this computer in ", a.storePath)
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						return v.th.text(gtx, tHint, "Your name, settings and party history are saved on this computer in")
+					}),
+					// on a line of its own, as a tool's path: Gio selects text of one font only
+					layout.Rigid(func(gtx C) D { return v.aboutText(gtx, "store", tCode, a.storePath) }),
+				)
 			})
 		}),
 	)
+}
+
+// aboutText is a text of About's to select and copy: a path, or what holds a link or a command.
+// key tells it from the others, whatever it says.
+func (v *view) aboutText(gtx C, key string, st textStyle, s string) D {
+	sel := v.prefs.texts[key]
+	if sel == nil {
+		sel = new(widget.Selectable)
+		v.prefs.texts[key] = sel
+	}
+	return v.selectable(gtx, sel, st, s)
 }
 
 // toolList is mpv, ffmpeg and yt-dlp (on Windows and macOS): each one's version, where it is,
@@ -351,19 +364,19 @@ func (v *view) toolList(gtx C, tools []tool) D {
 						if x.Path == "" {
 							return D{}
 						}
-						return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return v.th.text(gtx, tCode, x.Path) })
+						return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return v.aboutText(gtx, x.Name+" path", tCode, x.Path) })
 					}),
 					layout.Rigid(func(gtx C) D {
 						if x.Update == "" {
 							return D{}
 						}
-						return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return v.th.text(gtx, tHint, x.Update) })
+						return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return v.aboutText(gtx, x.Name+" update", tHint, x.Update) })
 					}),
 					layout.Rigid(func(gtx C) D {
 						if !open.Value || len(x.Steps) == 0 {
 							return D{}
 						}
-						return layout.Inset{Top: 2 + 6}.Layout(gtx, func(gtx C) D { return v.steps(gtx, x.Steps) })
+						return layout.Inset{Top: 2 + 6}.Layout(gtx, func(gtx C) D { return v.steps(gtx, x.Name, x.Steps) })
 					}),
 				)
 			})
@@ -387,8 +400,8 @@ func (v *view) infoButton(gtx C, open *widget.Bool) D {
 	})
 }
 
-// steps is an <ol>: each step after its number, 20dp in.
-func (v *view) steps(gtx C, steps []string) D {
+// steps is tool's install steps, an <ol>: each step after its number, 20dp in.
+func (v *view) steps(gtx C, tool string, steps []string) D {
 	st := textStyle{font: bodyFont, size: 14, color: art.Forest, lineHeight: 1.5}
 	var kids []layout.FlexChild
 	for i, s := range steps {
@@ -401,39 +414,9 @@ func (v *view) steps(gtx C, steps []string) D {
 				o := op.Offset(image.Pt(gtx.Dp(20)-num.Size.X, 0)).Push(gtx.Ops)
 				call.Add(gtx.Ops)
 				o.Pop()
-				return layout.Inset{Left: 20}.Layout(gtx, func(gtx C) D { return v.th.text(gtx, st, s) })
+				return layout.Inset{Left: 20}.Layout(gtx, func(gtx C) D { return v.aboutText(gtx, tool+" step "+strconv.Itoa(i+1), st, s) })
 			})
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
-}
-
-// hintWithCode is a hint whose end is code: the store's folder, in the code's font, broken
-// anywhere.
-func (v *view) hintWithCode(gtx C, state *richtext.InteractiveText, text, code string) D {
-	spans := []richtext.SpanStyle{
-		{Font: tHint.font, Size: tHint.size, Color: shade(gtx, tHint.color), Content: text},
-		{Font: tCode.font, Size: tCode.size, Color: shade(gtx, tCode.color), Content: code},
-	}
-	lb := v.th.lineBox(gtx, tHint)
-	d := lb.place(gtx, func(gtx C, size, lineHeight unit.Sp) D {
-		k := float32(size) / float32(tHint.size)
-		sp := append([]richtext.SpanStyle(nil), spans...)
-		for i := range sp {
-			sp[i].Size = unit.Sp(float32(sp[i].Size) * k)
-		}
-		rt := richtext.Text(state, v.th.shaper, sp...)
-		rt.LineHeight, rt.LineHeightScale = lineHeight, 1
-		rt.WrapPolicy = styledtext.WrapGraphemes
-		m := op.Record(gtx.Ops)
-		d := rt.Layout(gtx)
-		call := m.Stop()
-		call.Add(gtx.Ops)
-		o := paint.PushOpacity(gtx.Ops, inkAgain)
-		call.Add(gtx.Ops)
-		o.Pop()
-		return d
-	}, tHint.size)
-	d.Size.Y -= lb.height - lb.glyphs
-	return d
 }

@@ -126,7 +126,8 @@ on, for scripts and emoji the bundled ones lack.
 - **A right-click on a text field** opens Cut, Copy, Paste and Select all at the pointer: the
   card's paper and bark border around a desktop menu's rows, each key in grey on the right,
   moss on the row under the mouse (the user's mix of a card and a plain list, over a row of
-  pills). The field keeps its focus ring while its menu is open (the user's pick).
+  pills). The field keeps its focus ring while its menu is open (the user's pick). On text that
+  can only be selected (About's paths and steps, the invite) it has just Copy and Select all.
 - **Voice:** plain, active, sentence case. The title is "Hahas and Hehes Watch Party"
   with a small mushroom. The medical theme lives in names only: "Vitals", "Patient
   chart" (the raw log), and every error starts with "Diagnosis:" then what happened

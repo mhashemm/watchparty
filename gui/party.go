@@ -476,7 +476,7 @@ func (v *view) nowLine(gtx C, s screen) D {
 	}
 	detail := s.shownDetail()
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx C) D { return v.th.selectable(gtx, &t.status, st, s.text) }),
+		layout.Rigid(func(gtx C) D { return v.selectable(gtx, &t.status, st, s.text) }),
 		layout.Rigid(func(gtx C) D {
 			if len(detail) == 0 {
 				return D{}
@@ -709,7 +709,7 @@ func (v *view) share(gtx C, invite string) D {
 				layout.Rigid(func(gtx C) D {
 					// its 6dp above folds into the label's 6
 					return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
-						return v.th.selectable(gtx, &t.inviteText, textStyle{font: monoFont, size: 14.4, color: art.Soil, lineHeight: 1.4, anywhere: true}, invite)
+						return v.selectable(gtx, &t.inviteText, textStyle{font: monoFont, size: 14.4, color: art.Soil, lineHeight: 1.4, anywhere: true}, invite)
 					})
 				}),
 				layout.Rigid(func(gtx C) D { return v.th.button(gtx, &t.copy, bPlain, false, t.copyLabel) }),
@@ -1105,7 +1105,7 @@ func (v *view) patientChart(gtx C, t *partyTab, open bool, lines []string) D {
 					return v.th.box(gtx, boxStyle{bg: chartBg, radius: 12, inset: layout.UniformInset(12), wide: true}, func(gtx C) D {
 						gtx.Constraints.Max.Y = gtx.Dp(260 - 24)
 						return t.chartList.Layout(gtx, 1, func(gtx C, _ int) D {
-							return v.th.selectable(gtx, &t.chartText, textStyle{font: monoFont, size: 12.48, color: chartInk, lineHeight: 1.45, anywhere: true}, log)
+							return v.selectable(gtx, &t.chartText, textStyle{font: monoFont, size: 12.48, color: chartInk, lineHeight: 1.45, anywhere: true}, log)
 						})
 					})
 				}),
