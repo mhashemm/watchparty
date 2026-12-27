@@ -7,7 +7,7 @@ require (
 	gioui.org/x v0.10.3
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/anacrolix/torrent v1.66.2
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/go-text/typesetting v0.3.5
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/mhashemm/upnp v0.6.0
